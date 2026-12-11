@@ -38,3 +38,31 @@ directory = "public"
 [vars]
 R2_ACCOUNT_ID = "f4d45bb160f96ca211298a8658c8cf08"
 R2_BUCKET = "cms-media"
+# Newsletter
+R2_PUBLIC_BASE = "https://media.javierfuenzam.com"
+SITE_BASE = "https://javierfuenzam.com"
+API_BASE = "https://api.javierfuenzam.com"
+NEWSLETTER_FROM = "newsletter@javierfuenzam.com"
+NEWSLETTER_FROM_NAME = "Javier Fuenzalida"
+NEWSLETTER_BATCH = "45"
+# URLs publicas del contenido ({slug}, {id}, {album_id}); cambiarlas si el rediseno las mueve.
+POST_URL = "https://blog.javierfuenzam.com/{slug}"
+PHOTO_URL = "https://javierfuenzam.com/foto.html?slug={slug}"
+ALBUM_URL = "https://javierfuenzam.com/album.html?album={album_id}"
+NOTE_URL = "https://javierfuenzam.com/#nota-{id}"
+GUESTBOOK_URL = "https://javierfuenzam.com/visitas.html"
+# Secret opcional: npx wrangler secret put NEWSLETTER_REPLY_TO
+
+# --- Newsletter y libro de visitas -------------------------------------------------
+# Correo saliente con Cloudflare Email Service. El dominio del remitente tiene que
+# estar dado de alta en Email Service (Dashboard > Email > Email Sending).
+# En Workers Free solo se puede mandar a direcciones verificadas de la cuenta;
+# para mandar a cualquier suscriptor hace falta Workers Paid.
+[[send_email]]
+name = "EMAIL"
+remote = true
+allowed_sender_addresses = ["newsletter@javierfuenzam.com"]
+
+# Cada 5 minutos manda el siguiente lote de correos pendientes.
+[triggers]
+crons = ["*/5 * * * *"]
