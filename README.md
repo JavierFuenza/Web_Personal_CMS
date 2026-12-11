@@ -35,3 +35,34 @@ Tras desplegar, `GET /init` tambien crea las tablas (idempotente). Panel en `/pa
   en `file_path`. Soporta single y batch (multiples archivos con metadata propia).
   Dimensiones de imagen via Pillow; `duration` de video queda NULL.
   Pendiente: URL publica del bucket y mostrar las imagenes en el panel.
+
+## Libro de visitas y newsletter (JSON para la app)
+
+Detrás de Cloudflare Access como el resto del CMS. Las tablas se crean con
+`sql/guestbook_newsletter.sql` del repo Api-Web-Personal (misma D1 `cms`). La
+API pública recibe las firmas y las suscripciones; aquí se modera y se envía.
+
+| Método | Ruta | Qué hace |
+| --- | --- | --- |
+| GET | `/app/api/guestbook?status=pending\|approved` | Firmas `{items, total, counts}`. Cada una trae `flag` si parece spam. |
+| PATCH | `/app/api/guestbook/{id}` | `{status?: "approved"\|"pending", reply?: string}`. "Aprobar y responder" es una sola llamada. `reply: ""` borra la respuesta. |
+| DELETE | `/app/api/guestbook/{id}` | Borra la firma. |
+| GET | `/app/api/newsletter/stats` | `{subscribers, pending_confirmation, unsubscribed, last_sent_at, sending}` |
+| GET | `/app/api/newsletter/subscribers?status=active` | Lista de suscriptores. |
+| POST | `/app/api/newsletter/preview` | `{kind, ids, intro?, subject?}` → `{subject, html, text}` |
+| POST | `/app/api/newsletter/send` | Igual que preview. Con `test_to` manda una sola prueba; sin él avisa a todos. No repite un aviso del mismo contenido salvo `force: true`. |
+| GET | `/app/api/newsletter/campaigns` | Últimos envíos con su avance. |
+| POST | `/app/api/newsletter/campaigns/{id}/process` | Manda el siguiente lote sin esperar al cron. |
+
+`kind` es `post`, `photo`, `video` (tabla `entry`) o `note`. Solo `photo` acepta
+varios ids (un lote del mismo álbum se avisa como "35 fotos en …").
+
+Desde Python: `await newsletter.notify_entry(env, "photo", [40, 41], intro=None)`.
+
+El envío es por lotes de `NEWSLETTER_BATCH` correos (45 por defecto). El primero
+sale al tiro y el cron de cada 5 minutos (`Default.scheduled`) manda el resto.
+Si Email Service responde por cuota o límite de tasa, lo pendiente queda para
+la próxima vuelta. Cada correo lleva su enlace de baja y `List-Unsubscribe`
+con one-click (Gmail y Yahoo lo exigen).
+
+Pruebas: `uv run --with fastapi --with jinja2 --with python-multipart --with httpx --with pytest pytest tests`
