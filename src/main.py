@@ -5,11 +5,14 @@ import re
 import db
 import views
 import uploads
+import app_api
+import app_db
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from jinja2 import Environment, DictLoader, select_autoescape
 
 app = FastAPI()
+app.include_router(app_api.router)
 
 # Templates embebidos (sin filesystem en runtime). /static lo sirve Workers
 # Assets (ver wrangler.toml), no FastAPI.
@@ -34,6 +37,7 @@ class Default(WorkerEntrypoint):
 async def init(request: Request):
     env = request.scope["env"]
     await db.init_db(env)
+    await app_db.init_db(env)
     return {"status": "ok"}
 
 @app.get("/panel", response_class=HTMLResponse)

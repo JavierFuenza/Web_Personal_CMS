@@ -1,0 +1,22 @@
+{
+  "name": "javierfuenzam_ · publicar",
+  "short_name": "publicar",
+  "description": "Publicar fotos, notas, escritos y /ahora en javierfuenzam.com",
+  "lang": "es",
+  "id": "/app/",
+  "start_url": "/app/#inicio",
+  "scope": "/app/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#FFFFFF",
+  "icons": [
+    { "src": "/app/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/app/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/app/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Subir fotos", "url": "/app/#publicar/fotos" },
+    { "name": "Escribir una nota", "url": "/app/#publicar/nota" },
+    { "name": "Libro de visitas", "url": "/app/#visitas" }
+  ]
+}
