@@ -37,7 +37,7 @@ def test_preview_renders_design(client, env):
     assert "Creo que siempre he tenido algo dentro mío." in html and "**" not in html
     assert "TAMBIÉN SUBÍ DESDE EL ÚLTIMO CORREO" in html
     assert "3 fotos en Valparaíso" in html and "Vista quemada" in html and "Una nota" in html
-    assert "https://blog.javierfuenzam.com/ansias-de-crear" in html
+    assert "https://javierfuenzam.com/escrito.html?slug=ansias-de-crear" in html
     assert "{{UNSUBSCRIBE_URL}}" not in html and "{{UNSUBSCRIBE_URL}}" not in r["text"]
 
 

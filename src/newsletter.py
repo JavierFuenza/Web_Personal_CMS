@@ -115,7 +115,7 @@ def entry_url(env, kind, item):
     """URL publica de una publicacion. Las plantillas son variables de entorno
     para que sigan al rediseno sin tocar codigo."""
     if kind == "post":
-        return _url(env, "POST_URL", "https://blog.javierfuenzam.com/{slug}", slug=item.get("slug"), id=item["id"])
+        return _url(env, "POST_URL", site_base(env) + "/escrito.html?slug={slug}", slug=item.get("slug"), id=item["id"])
     if kind in ("photo", "video"):
         return _url(env, "PHOTO_URL", site_base(env) + "/foto.html?slug={slug}",
                     slug=item.get("slug"), id=item["id"])

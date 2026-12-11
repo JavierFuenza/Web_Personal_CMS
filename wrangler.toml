@@ -46,7 +46,7 @@ NEWSLETTER_FROM = "newsletter@javierfuenzam.com"
 NEWSLETTER_FROM_NAME = "Javier Fuenzalida"
 NEWSLETTER_BATCH = "45"
 # URLs publicas del contenido ({slug}, {id}, {album_id}); cambiarlas si el rediseno las mueve.
-POST_URL = "https://blog.javierfuenzam.com/{slug}"
+POST_URL = "https://javierfuenzam.com/escrito.html?slug={slug}"
 PHOTO_URL = "https://javierfuenzam.com/foto.html?slug={slug}"
 ALBUM_URL = "https://javierfuenzam.com/album.html?album={album_id}"
 NOTE_URL = "https://javierfuenzam.com/#nota-{id}"
