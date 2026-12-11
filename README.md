@@ -35,3 +35,35 @@ Tras desplegar, `GET /init` tambien crea las tablas (idempotente). Panel en `/pa
   en `file_path`. Soporta single y batch (multiples archivos con metadata propia).
   Dimensiones de imagen via Pillow; `duration` de video queda NULL.
   Pendiente: URL publica del bucket y mostrar las imagenes en el panel.
+
+## App para publicar desde el móvil (PWA)
+
+En `/app/` hay una app instalable para publicar desde el teléfono: fotos (cámara
+o galería, en lote, con álbum, etiquetas, cámara, película y fecha leída del
+EXIF), notas cortas con foto opcional, escritos en Markdown (borrador o
+publicado, con respaldo local mientras escribes) y las líneas de `/ahora`.
+También modera el libro de visitas y muestra las estadísticas del newsletter
+cuando esos módulos están desplegados.
+
+- Frontend: `public/app/` (HTML, CSS y JS sin build; `sw.js` cachea solo el
+  cascarón, nunca los datos).
+- API: `src/app_api.py` (rutas `/app/api/*`) y `src/app_db.py` (tablas `note`
+  y `ahora_snapshot`). Las fotos se suben con la misma URL firmada del panel
+  (`POST /upload-url`, PUT directo a R2).
+- Autenticación: la de **Cloudflare Access** del panel. La app está en el mismo
+  host, así que no hay tokens propios. Además, cada ruta de `/app/api` exige la
+  cabecera `Cf-Access-Jwt-Assertion` y responde 401 si falta, para que un
+  despliegue sin Access no quede abierto. En dev local: `APP_DEV = "1"` en
+  `.dev.vars`.
+
+Puesta en marcha:
+
+1. Desplegar y abrir `GET /init` una vez (crea `note` y `ahora_snapshot`).
+2. La política de Access debe cubrir todo el host del CMS (incluido `/app/`).
+   Para que Access no se pueda saltar, desactivar la URL `*.workers.dev` del
+   Worker (`workers_dev = false`) o protegerla también con Access.
+3. CORS del bucket R2: el origen del CMS ya debe estar permitido para `PUT`
+   (es el mismo que usa el panel).
+4. En el teléfono, abrir `https://<host-del-cms>/app/`, iniciar sesión en
+   Access y elegir «Agregar a pantalla de inicio». La sesión dura lo que diga
+   la política de Access (conviene subirla a 1 mes para esta app).
