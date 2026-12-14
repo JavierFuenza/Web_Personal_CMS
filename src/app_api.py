@@ -12,6 +12,11 @@ Rutas (todas bajo /app/api):
   GET    /feed?status=&limit=&offset=   entries + notas, por fecha
   GET    /albums
   POST   /photos                  crea un lote de fotos ya subidas a R2
+  POST   /videos                  crea un video ya subido a R2
+  GET    /entries/{id}            foto, video o escrito con todos sus campos
+  PUT    /entries/{id}            edita cualquiera de ellos (lo mismo que /editar del panel)
+  DELETE /entries/{id}            lo borra, con su archivo en R2
+  POST   /entries/bulk            {action: publish|draft|delete, entries: [ids], notes: [ids]}
   POST   /posts                   escrito nuevo (borrador o publicado)
   GET    /posts/{id}
   PUT    /posts/{id}
@@ -66,6 +71,17 @@ async def unique_slug(env, base, own_id=None):
                 return slug
         slug = f"{base}-{n}"
         n += 1
+    return slug
+
+
+async def chosen_slug(env, raw, own_id=None):
+    """Slug escrito a mano. Si ya lo usa otra entrada, error en vez de cambiarlo."""
+    slug = slugify(clean_str(raw, 120) or "")
+    if not slug:
+        return None
+    row = db._to_dict(await env.cms.prepare("SELECT id FROM entry WHERE slug = ?").bind(slug).first())
+    if row and row["id"] != own_id:
+        raise HTTPException(status_code=400, detail=f"La dirección «{slug}» ya la usa otra entrada")
     return slug
 
 
@@ -187,12 +203,14 @@ async def create_photos(request: Request):
         title = clean_str(f.get("title"), 200)
         name = (f.get("name") or "").rsplit(".", 1)[0]
         slug = await unique_slug(env, slugify(title) or slugify(name) or "foto")
+        own_desc = clean_str(f.get("description"), 4000)
         try:
             entry_id = await db.create_entry(env, {
                 **shared,
+                "description": own_desc or shared["description"],
                 "title":     title,
                 "slug":      slug,
-                "tags":      tags,
+                "tags":      clean_tags(tags + clean_tags(f.get("tags"))),
                 "file_path": key,
                 "file_size": int_or_none(f.get("size")),
                 "width":     int_or_none(f.get("width")),
@@ -230,7 +248,7 @@ async def create_post(request: Request):
     env = request.scope["env"]
     data = await body_json(request)
     title, body, tags, status = _post_payload(data)
-    slug = await unique_slug(env, slugify(title))
+    slug = await chosen_slug(env, data.get("slug")) or await unique_slug(env, slugify(title))
     entry_id = await db.create_entry(env, {
         "type": "post", "title": title, "description": None, "body": body,
         "slug": slug, "tags": tags, "file_path": None, "file_size": None,
@@ -265,9 +283,12 @@ async def update_post(request: Request, entry_id: int):
     if not entry or entry["type"] != "post":
         raise HTTPException(status_code=404, detail="No existe")
     was_published = entry["status"] == "published"
-    # El slug solo cambia mientras es borrador: uno publicado ya tiene enlaces.
-    slug = entry["slug"] if was_published and entry["slug"] else \
-        await unique_slug(env, slugify(title), own_id=entry_id)
+    # Sin slug escrito a mano, solo cambia mientras es borrador: uno publicado
+    # ya tiene enlaces.
+    slug = await chosen_slug(env, data.get("slug"), own_id=entry_id)
+    if not slug:
+        slug = entry["slug"] if was_published and entry["slug"] else \
+            await unique_slug(env, slugify(title), own_id=entry_id)
     await db.update_entry(env, entry_id, {
         **entry,
         "title": title, "body": body, "slug": slug, "tags": tags,
@@ -278,6 +299,145 @@ async def update_post(request: Request, entry_id: int):
     if status == "published" and not was_published and data.get("notify"):
         notified = await notify(env, "post", [entry_id])
     return {"id": entry_id, "slug": slug, "status": status, "notified": notified}
+
+
+# --- videos -----------------------------------------------------------------
+
+@router.post("/videos")
+async def create_video(request: Request):
+    """Crea la entry de un video ya subido a R2 (PUT directo)."""
+    env = request.scope["env"]
+    data = await body_json(request)
+    f = data.get("file") or {}
+    key = clean_str(f.get("key"), 300)
+    if not key:
+        raise HTTPException(status_code=400, detail="Falta el video")
+    title = clean_str(data.get("title"), 200)
+    name = (f.get("name") or "").rsplit(".", 1)[0]
+    slug = await unique_slug(env, slugify(title) or slugify(name) or "video")
+    status = "draft" if data.get("status") == "draft" else "published"
+    try:
+        entry_id = await db.create_entry(env, {
+            "type": "video", "title": title, "slug": slug, "body": None,
+            "description": clean_str(data.get("description"), 4000),
+            "tags": clean_tags(data.get("tags")),
+            "file_path": key, "file_size": int_or_none(f.get("size")),
+            "width": int_or_none(f.get("width")), "height": int_or_none(f.get("height")),
+            "duration": int_or_none(f.get("duration")),
+            "taken_at": clean_str(data.get("taken_at"), 30), "is_analog": 0,
+            "camera_model": clean_str(data.get("camera_model"), 120), "film_stock": None,
+            "album": clean_str(data.get("album"), 120),
+        })
+    except Exception:
+        try:
+            await uploads.delete_file(env, key)
+        except Exception:
+            pass
+        raise HTTPException(status_code=500, detail="No se pudo guardar el video")
+    if status == "published":
+        await app_db.set_entry_status(env, entry_id, "published")
+    notified = False
+    if status == "published" and data.get("notify"):
+        notified = await notify(env, "video", [entry_id])
+    return {"id": entry_id, "slug": slug, "status": status, "notified": notified}
+
+
+# --- cualquier entry (fotos, videos, escritos) --------------------------------
+# Lo mismo que /editar/{id} y /entries/bulk del panel, en JSON para la app.
+
+async def _entry(env, entry_id):
+    entry, tags = await db.get_detail(env, entry_id)
+    if not entry:
+        raise HTTPException(status_code=404, detail="No existe")
+    return entry, [t["tag_name"] for t in tags]
+
+
+@router.get("/entries/{entry_id}")
+async def get_entry(request: Request, entry_id: int):
+    env = request.scope["env"]
+    entry, tags = await _entry(env, entry_id)
+    return {**entry, "tags": tags, "url": media_url(env, entry.get("file_path"))}
+
+
+@router.put("/entries/{entry_id}")
+async def update_entry(request: Request, entry_id: int):
+    env = request.scope["env"]
+    entry, _ = await _entry(env, entry_id)
+    data = await body_json(request)
+    title = clean_str(data.get("title"), 200)
+    if entry["type"] == "post" and not title:
+        raise HTTPException(status_code=400, detail="El escrito necesita titulo")
+    slug = await chosen_slug(env, data.get("slug"), own_id=entry_id) or entry["slug"] \
+        or await unique_slug(env, slugify(title) or entry["type"], own_id=entry_id)
+    film = clean_str(data.get("film_stock"), 120)
+    await db.update_entry(env, entry_id, {
+        **entry,
+        "title": title,
+        "description": clean_str(data.get("description"), 4000),
+        "body": (data.get("body") or "") if entry["type"] == "post" else entry["body"],
+        "slug": slug,
+        "taken_at": clean_str(data.get("taken_at"), 30),
+        "is_analog": 1 if (data.get("is_analog") or film) else 0,
+        "camera_model": clean_str(data.get("camera_model"), 120),
+        "film_stock": film,
+        "album": clean_str(data.get("album"), 120),
+        "tags": clean_tags(data.get("tags")),
+    })
+    status = data.get("status")
+    notified = False
+    if status in ("draft", "published"):
+        await app_db.set_entry_status(env, entry_id, status)
+        if status == "published" and entry["status"] != "published" and data.get("notify"):
+            notified = await notify(env, entry["type"], [entry_id])
+    entry, tags = await _entry(env, entry_id)
+    return {**entry, "tags": tags, "url": media_url(env, entry.get("file_path")), "notified": notified}
+
+
+async def _delete_entries(env, ids):
+    for entry_id in ids:
+        entry, _ = await db.get_detail(env, entry_id)
+        if entry and entry.get("file_path"):
+            try:
+                await uploads.delete_file(env, entry["file_path"])
+            except Exception:
+                pass  # no bloquear el borrado si R2 falla
+    await db.delete_bulk(env, ids)
+
+
+@router.delete("/entries/{entry_id}")
+async def delete_entry(request: Request, entry_id: int):
+    env = request.scope["env"]
+    await _entry(env, entry_id)
+    await _delete_entries(env, [entry_id])
+    return {"ok": True}
+
+
+@router.post("/entries/bulk")
+async def entries_bulk(request: Request):
+    env = request.scope["env"]
+    data = await body_json(request)
+    action = data.get("action")
+    entries = [i for i in (int_or_none(x) for x in (data.get("entries") or [])) if i]
+    notes = [i for i in (int_or_none(x) for x in (data.get("notes") or [])) if i]
+    if action not in ("publish", "draft", "delete") or not (entries or notes):
+        raise HTTPException(status_code=400, detail="Acción o selección no válida")
+    if action == "delete":
+        await _delete_entries(env, entries)
+        for note_id in notes:
+            note = await app_db.get_note(env, note_id)
+            if note and note.get("file_path"):
+                try:
+                    await uploads.delete_file(env, note["file_path"])
+                except Exception:
+                    pass
+            await app_db.delete_note(env, note_id)
+    else:
+        status = "published" if action == "publish" else "draft"
+        for entry_id in entries:
+            await app_db.set_entry_status(env, entry_id, status)
+        for note_id in notes:
+            await app_db.set_note_status(env, note_id, status)
+    return {"ok": True, "count": len(entries) + len(notes)}
 
 
 # --- notas ------------------------------------------------------------------

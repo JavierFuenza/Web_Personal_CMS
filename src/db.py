@@ -118,6 +118,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 
 CREATE_ENTRY_TAG = "INSERT OR IGNORE INTO entry_tag (tag_id, entry_id) VALUES (?, ?)"
+DELETE_ENTRY_TAGS = "DELETE FROM entry_tag WHERE entry_id = ?"
 
 UPDATE_ENTRY = """
 UPDATE entry SET
@@ -298,8 +299,20 @@ async def update_entry(env, entry_id, entry_data):
         current["published_at"],
         entry_id,
     ).run()
+    if entry_data.get("tags") is not None:
+        await set_entry_tags(env, entry_id, entry_data["tags"])
     await db.prepare(DELETE_ORPHAN_ALBUMS).run()
     await db.prepare(DELETE_ORPHAN_TAGS).run()
+
+
+async def set_entry_tags(env, entry_id, tags):
+    """Reemplaza las etiquetas de una entry (antes update_entry no las guardaba)."""
+    db = env.cms
+    await db.prepare(DELETE_ENTRY_TAGS).bind(entry_id).run()
+    for tag_name in tags:
+        await db.prepare(CREATE_TAG).bind(tag_name).run()
+        row = _to_dict(await db.prepare(GET_TAG_ID).bind(tag_name).first())
+        await db.prepare(CREATE_ENTRY_TAG).bind(row["id"], entry_id).run()
 
 
 async def publish_bulk(env, ids):

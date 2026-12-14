@@ -93,6 +93,11 @@ UPDATE note SET body = ?, file_path = ?, width = ?, height = ?, status = ?,
 WHERE id = ?
 """
 DELETE_NOTE_SQL = "DELETE FROM note WHERE id = ?"
+NOTE_STATUS_SQL = f"""
+UPDATE note SET status = ?,
+    published_at = CASE WHEN ? = 'published' THEN COALESCE(published_at, {NOW}) END
+WHERE id = ?
+"""
 
 AHORA_SQL = "SELECT lines, created_at FROM ahora_snapshot ORDER BY id DESC LIMIT 1"
 CREATE_AHORA_SQL = "INSERT INTO ahora_snapshot (lines) VALUES (?)"
@@ -154,6 +159,10 @@ async def update_note(env, note_id, body, file_path, width, height, status):
 
 async def delete_note(env, note_id):
     await env.cms.prepare(DELETE_NOTE_SQL).bind(note_id).run()
+
+
+async def set_note_status(env, note_id, status):
+    await env.cms.prepare(NOTE_STATUS_SQL).bind(status, status, note_id).run()
 
 
 # --- ahora ------------------------------------------------------------------
