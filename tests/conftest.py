@@ -84,29 +84,45 @@ class FakeD1:
 
 
 class FakeEmail:
+    """Bandeja falsa: reemplaza el POST a la API REST de Email Sending (mailer._post)."""
+
     def __init__(self):
         self.sent = []
         self.fail_with = None
 
-    async def send(self, msg):
+    async def post(self, msg):
         if self.fail_with:
-            err = Exception("fallo simulado")
-            err.code = self.fail_with
-            raise err
+            status = 429 if "LIMIT" in self.fail_with else 400
+            return status, {"success": False, "result": None,
+                            "errors": [{"code": 10000, "message": f"{self.fail_with}: fallo simulado"}]}
         self.sent.append(msg)
-        return {"messageId": f"m{len(self.sent)}"}
+        return 200, {"success": True, "errors": [],
+                     "result": {"delivered": [], "queued": [msg["to"]], "permanent_bounces": []}}
 
 
 class FakeEnv:
     def __init__(self):
         self.cms = FakeD1()
         self.EMAIL = FakeEmail()
+        self.CF_ACCOUNT_ID = "cuenta"
+        self.EMAIL_API_TOKEN = "token"
         self.R2_PUBLIC_BASE = "https://media.example"
         self.SITE_BASE = "https://javierfuenzam.com"
         self.API_BASE = "https://api.javierfuenzam.com"
         self.NEWSLETTER_FROM = "newsletter@javierfuenzam.com"
         self.NEWSLETTER_FROM_NAME = "Javier Fuenzalida"
         self.NEWSLETTER_BATCH = "2"
+
+
+@pytest.fixture(autouse=True)
+def fake_mail_api(monkeypatch):
+    """El mailer no sale a internet: entrega a env.EMAIL."""
+    import mailer
+
+    async def fake_post(env, msg):
+        return await env.EMAIL.post(msg)
+
+    monkeypatch.setattr(mailer, "_post", fake_post)
 
 
 @pytest.fixture

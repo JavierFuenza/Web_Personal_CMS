@@ -11,7 +11,7 @@ Crea una campana, encola una entrega por suscriptor activo y manda el primer
 lote. El cron (Default.scheduled en main.py) manda el resto. Cada correo es
 individual (su propio enlace de baja y List-Unsubscribe one-click).
 
-Correo via Cloudflare Email Service (binding `EMAIL`, ver mailer.py). Diseno:
+Correo via la API REST de Cloudflare Email Sending (ver mailer.py). Diseno:
 "NewsletterCorreo" del canvas del rediseno, pasado a tablas e estilos en linea
 para que se vea bien en clientes de correo.
 

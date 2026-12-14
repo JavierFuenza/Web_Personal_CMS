@@ -61,14 +61,12 @@ GUESTBOOK_URL = "https://javierfuenzam.com/visitas.html"
 # Secret opcional: npx wrangler secret put NEWSLETTER_REPLY_TO
 
 # --- Newsletter y libro de visitas -------------------------------------------------
-# Correo saliente con Cloudflare Email Service. El dominio del remitente tiene que
-# estar dado de alta en Email Service (Dashboard > Email > Email Sending).
-# En Workers Free solo se puede mandar a direcciones verificadas de la cuenta;
-# para mandar a cualquier suscriptor hace falta Workers Paid.
-[[send_email]]
-name = "EMAIL"
-remote = true
-allowed_sender_addresses = ["newsletter@javierfuenzam.com"]
+# Correo saliente con Cloudflare Email Sending por su API REST (ver src/mailer.py:
+# el binding send_email falla desde Python Workers). La cuenta sale de
+# R2_ACCOUNT_ID. En Workers Free solo se puede mandar a direcciones verificadas;
+# para cualquier suscriptor hace falta Workers Paid.
+# Secret obligatorio para mandar correo:
+#   npx wrangler secret put EMAIL_API_TOKEN --name web-personal-cms
 
 # Cada 5 minutos manda el siguiente lote de correos pendientes.
 [triggers]

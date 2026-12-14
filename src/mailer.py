@@ -1,34 +1,25 @@
-"""Envio de correo con Cloudflare Email Service (binding `send_email`).
+"""Envio de correo con Cloudflare Email Sending, por su API REST.
 
-El binding es JS: `env.EMAIL.send({...})`. Desde Python hay que convertir el
-dict a un objeto JS (to_js + Object.fromEntries); fuera del runtime de Workers
-(tests) se pasa el dict tal cual.
+No usa el binding `send_email`: llamar `env.EMAIL.send(...)` desde Python
+Workers falla con `TypeError: Result should have type "object" not "function"`
+(reproducido en dic-2026 con el binding remoto y con el simulador local, con
+dict, con to_js y con JSON.parse). La API REST es la misma que usa
+`wrangler email sending send`, que si funciona.
 
-Docs: https://developers.cloudflare.com/email-service/api/send-emails/workers-api/
+Configuracion:
+  CF_ACCOUNT_ID    variable: id de la cuenta de Cloudflare
+  EMAIL_API_TOKEN  secret: token con permiso de Email Sending
+                   (npx wrangler secret put EMAIL_API_TOKEN)
+  NEWSLETTER_FROM, NEWSLETTER_FROM_NAME, NEWSLETTER_REPLY_TO (opcional)
+
+Este archivo es igual en Api-Web-Personal y Web_Personal_CMS.
 """
 
+import json
+import re
 
-def _to_js(obj):
-    try:
-        from pyodide.ffi import to_js
-        from js import Object
-    except ImportError:  # tests locales con CPython
-        return obj
-    return to_js(obj, dict_converter=Object.fromEntries)
-
-
-def _get(env, name, default=None):
-    value = getattr(env, name, None)
-    return value if value not in (None, "") else default
-
-
-def sender(env):
-    """Remitente: {email, name} o solo el correo si no hay nombre."""
-    email = _get(env, "NEWSLETTER_FROM")
-    name = _get(env, "NEWSLETTER_FROM_NAME")
-    if not email:
-        raise RuntimeError("Falta la variable NEWSLETTER_FROM")
-    return {"email": email, "name": name} if name else email
+API_URL = "https://api.cloudflare.com/client/v4/accounts/{account}/email/sending/send"
+_CODE_RE = re.compile(r"\bE_[A-Z_]+\b")
 
 
 class SendError(Exception):
@@ -37,29 +28,82 @@ class SendError(Exception):
         self.code = code
 
 
-async def send(env, *, to, subject, html, text, headers=None, reply_to=None):
-    """Manda un correo. Devuelve el messageId. Lanza SendError si falla."""
-    msg = {
-        "to": to,
-        "from": sender(env),
-        "subject": subject,
-        "html": html,
-        "text": text,
-    }
+def _get(env, name, default=None):
+    value = getattr(env, name, None)
+    return value if value not in (None, "") else default
+
+
+def account_id(env):
+    return _get(env, "CF_ACCOUNT_ID") or _get(env, "R2_ACCOUNT_ID")
+
+
+def configured(env):
+    """True si hay con que mandar correo (cuenta, token y remitente)."""
+    return bool(account_id(env) and _get(env, "EMAIL_API_TOKEN") and _get(env, "NEWSLETTER_FROM"))
+
+
+def sender(env):
+    """Remitente en el formato de la API REST: {address, name} o solo el correo."""
+    address = _get(env, "NEWSLETTER_FROM")
+    name = _get(env, "NEWSLETTER_FROM_NAME")
+    return {"address": address, "name": name} if name else address
+
+
+def build_message(env, *, to, subject, html, text, headers=None, reply_to=None):
+    msg = {"from": sender(env), "to": to, "subject": subject, "html": html, "text": text}
     reply_to = reply_to or _get(env, "NEWSLETTER_REPLY_TO")
     if reply_to:
-        msg["replyTo"] = reply_to
+        msg["reply_to"] = reply_to
     if headers:
         msg["headers"] = headers
+    return msg
+
+
+def error_code(status, body):
+    """Codigo E_* de la respuesta de error, o uno que describa el status."""
+    for e in (body or {}).get("errors") or []:
+        found = _CODE_RE.search(f"{e.get('code', '')} {e.get('message', '')}")
+        if found:
+            return found.group(0)
+    if status == 429:
+        return "E_RATE_LIMIT_EXCEEDED"
+    return f"HTTP_{status}"
+
+
+async def _post(env, msg):
+    """POST a la API REST. Devuelve (status, cuerpo JSON). Las pruebas lo reemplazan."""
+    from pyodide.http import pyfetch
+
+    resp = await pyfetch(
+        API_URL.format(account=account_id(env)),
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {_get(env, 'EMAIL_API_TOKEN')}",
+            "Content-Type": "application/json",
+        },
+        body=json.dumps(msg),
+    )
     try:
-        result = await env.EMAIL.send(_to_js(msg))
-    except Exception as e:  # JsException con .code en el runtime
-        code = getattr(e, "code", None)
-        if code is None:
-            js_error = getattr(e, "js_error", None)
-            code = getattr(js_error, "code", None) if js_error is not None else None
-        raise SendError(code or "E_UNKNOWN", str(e)) from e
-    message_id = getattr(result, "messageId", None)
-    if message_id is None and isinstance(result, dict):
-        message_id = result.get("messageId")
-    return message_id
+        body = await resp.json()
+    except Exception:
+        body = None
+    return resp.status, body
+
+
+async def send(env, *, to, subject, html, text, headers=None, reply_to=None):
+    """Manda un correo. Devuelve el id del mensaje si la API lo da. Lanza SendError si falla."""
+    if not configured(env):
+        raise SendError("E_NOT_CONFIGURED", "Faltan CF_ACCOUNT_ID, EMAIL_API_TOKEN o NEWSLETTER_FROM")
+    msg = build_message(env, to=to, subject=subject, html=html, text=text,
+                        headers=headers, reply_to=reply_to)
+    try:
+        status, body = await _post(env, msg)
+    except Exception as e:
+        raise SendError("E_NETWORK", str(e)) from e
+    if status >= 300 or not (body or {}).get("success"):
+        detail = "; ".join(str(e.get("message")) for e in (body or {}).get("errors") or [])
+        raise SendError(error_code(status, body), detail or f"HTTP {status}")
+    result = body.get("result") or {}
+    if result.get("permanent_bounces"):
+        raise SendError("E_DELIVERY_FAILED", "Rebote permanente: " + ", ".join(result["permanent_bounces"]))
+    return result.get("message_id") or result.get("messageId")
