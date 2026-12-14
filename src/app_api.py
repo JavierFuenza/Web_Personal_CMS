@@ -21,6 +21,8 @@ Rutas (todas bajo /app/api):
   DELETE /notes/{id}
   GET    /ahora
   PUT    /ahora
+  GET    /pagina                  textos fijos del sitio (perfil, fijado, ...)
+  PUT    /pagina/{bloque}
 
 La subida de archivos reutiliza POST /upload-url (URL firmada para PUT directo
 a R2), la misma que usa el formulario del panel.
@@ -361,3 +363,84 @@ async def put_ahora(request: Request):
     if not lines:
         raise HTTPException(status_code=400, detail="Escribe al menos una linea")
     return await app_db.set_ahora(request.scope["env"], lines)
+
+
+# --- textos del sitio -----------------------------------------------------------
+#
+# Bloques de texto que antes estaban escritos a mano en el HTML del sitio. Cada
+# campo es (tipo, largo maximo); "links" es una lista de {texto, url} y
+# "secciones" una lista de {titulo, texto}. Lo que falte o venga vacio queda
+# vacio, y el sitio muestra entonces su texto original.
+
+SITE_BLOCKS = {
+    "perfil": {"nombre": ("str", 120), "alias": ("str", 160), "descripcion": ("str", 1000)},
+    "fijado": {"visible": ("bool", None), "titulo": ("str", 200), "texto": ("str", 4000)},
+    "me_gusta": {"texto": ("str", 1000)},
+    "sitios": {"items": ("links", 30)},
+    "otras_paginas": {"items": ("links", 30)},
+    "ahora": {"bajada": ("str", 500), "secciones": ("secciones", 12)},
+}
+
+MAX_LINK_TEXT = 120
+MAX_URL = 500
+MAX_SECTION_TITLE = 60
+MAX_SECTION_TEXT = 2000
+
+
+def _clean_links(value, max_items):
+    out = []
+    for item in (value if isinstance(value, list) else [])[:max_items]:
+        if not isinstance(item, dict):
+            continue
+        url = clean_str(item.get("url"), MAX_URL)
+        texto = clean_str(item.get("texto"), MAX_LINK_TEXT)
+        if not url and not texto:
+            continue
+        if not url or not re.match(r"^https?://[^\s]+$", url, re.I):
+            raise HTTPException(status_code=400, detail=f"Enlace no valido: {url or texto}. Debe empezar con https://")
+        out.append({"texto": texto or url, "url": url})
+    return out
+
+
+def _clean_secciones(value, max_items):
+    out = []
+    for item in (value if isinstance(value, list) else [])[:max_items]:
+        if not isinstance(item, dict):
+            continue
+        titulo = clean_str(item.get("titulo"), MAX_SECTION_TITLE)
+        texto = clean_str(item.get("texto"), MAX_SECTION_TEXT)
+        if not titulo and not texto:
+            continue
+        if not titulo or not texto:
+            raise HTTPException(status_code=400, detail="Cada seccion de /ahora necesita titulo y texto")
+        out.append({"titulo": titulo, "texto": texto})
+    return out
+
+
+def clean_block(key, data):
+    spec = SITE_BLOCKS.get(key)
+    if spec is None:
+        raise HTTPException(status_code=404, detail="Bloque desconocido")
+    out = {}
+    for field, (kind, size) in spec.items():
+        value = data.get(field)
+        if kind == "bool":
+            out[field] = bool(value)
+        elif kind == "links":
+            out[field] = _clean_links(value, size)
+        elif kind == "secciones":
+            out[field] = _clean_secciones(value, size)
+        else:
+            out[field] = clean_str(value, size)
+    return out
+
+
+@router.get("/pagina")
+async def get_pagina(request: Request):
+    return await app_db.get_site_text(request.scope["env"])
+
+
+@router.put("/pagina/{key}")
+async def put_pagina(key: str, request: Request):
+    value = clean_block(key, await body_json(request))
+    return await app_db.set_site_text(request.scope["env"], key, value)

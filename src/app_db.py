@@ -4,6 +4,8 @@ Tablas nuevas, sin tocar `entry`:
   - note: notas cortas ("— nota"), con foto opcional.
   - ahora_snapshot: cada vez que se actualiza /ahora se guarda una fila con las
     lineas en JSON. La vigente es la ultima; las anteriores quedan de historial.
+  - site_text: textos fijos del sitio que se editan desde la app (perfil,
+    fijado, me gusta, enlaces, pagina /ahora). Una fila por bloque, JSON.
 
 Se crean con CREATE TABLE IF NOT EXISTS desde `init_db` (GET /init), igual que
 el esquema principal de db.py.
@@ -29,8 +31,16 @@ CREATE TABLE IF NOT EXISTS ahora_snapshot (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     lines      TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
+);
+
+CREATE TABLE IF NOT EXISTS site_text (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now'))
 )
 """
+
+SITE_TEXT_TABLE_SQL = SCHEMA_SQL.split(";")[-1].strip()
 
 NOW = "strftime('%Y-%m-%dT%H:%M:%S', 'now')"
 
@@ -86,6 +96,12 @@ DELETE_NOTE_SQL = "DELETE FROM note WHERE id = ?"
 
 AHORA_SQL = "SELECT lines, created_at FROM ahora_snapshot ORDER BY id DESC LIMIT 1"
 CREATE_AHORA_SQL = "INSERT INTO ahora_snapshot (lines) VALUES (?)"
+
+SITE_TEXT_SQL = "SELECT key, value, updated_at FROM site_text"
+SAVE_SITE_TEXT_SQL = f"""
+INSERT INTO site_text (key, value, updated_at) VALUES (?, ?, {NOW})
+ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+"""
 
 
 async def init_db(env):
@@ -152,3 +168,29 @@ async def get_ahora(env):
 async def set_ahora(env, lines):
     await env.cms.prepare(CREATE_AHORA_SQL).bind(json.dumps(lines, ensure_ascii=False)).run()
     return await get_ahora(env)
+
+
+# --- textos del sitio ---------------------------------------------------------
+
+async def get_site_text(env):
+    """{bloque: {...valor, updated_at}}. Vacio si la tabla no existe todavia."""
+    try:
+        rows = _to_list(await env.cms.prepare(SITE_TEXT_SQL).all())
+    except Exception:
+        return {}
+    out = {}
+    for r in rows:
+        try:
+            value = json.loads(r["value"])
+        except ValueError:
+            continue
+        if isinstance(value, dict):
+            out[r["key"]] = {**value, "updated_at": r["updated_at"]}
+    return out
+
+
+async def set_site_text(env, key, value):
+    # La tabla se crea aqui tambien, para no depender de volver a abrir /init.
+    await env.cms.prepare(SITE_TEXT_TABLE_SQL).run()
+    await env.cms.prepare(SAVE_SITE_TEXT_SQL).bind(key, json.dumps(value, ensure_ascii=False)).run()
+    return (await get_site_text(env)).get(key)
