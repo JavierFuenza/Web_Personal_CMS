@@ -9,7 +9,6 @@
 //   /upload-url           URL firmada para subir directo a R2 (la usa el panel)
 
 const SITE = 'https://javierfuenzam.com';
-const BLOG = 'https://blog.javierfuenzam.com';
 const MAX_NOTE = 500;
 const DRAFT_KEY = 'app:escrito-sin-guardar';
 
@@ -241,26 +240,95 @@ function groupFeed(items) {
 function editHref(it) {
   if (it.kind === 'post') return `#publicar/escrito/${it.id}`;
   if (it.kind === 'note') return `#publicar/nota/${it.id}`;
-  return `/editar/${it.id}`; // fotos y videos: el formulario completo del panel
+  return `#editar/${it.id}`; // fotos y videos
 }
 
-function feedRow(it, sub) {
-  const n = it.group ? it.group.length : 1;
+// Seleccion para acciones en lote: claves "kind:id". Las casillas solo se ven
+// en modo seleccion (clase .selecting en la vista).
+function seleccion() {
+  const keys = new Set();
+  return { keys, onchange: () => {} };
+}
+
+function feedRow(it, sub, sel) {
+  const group = it.group || [it];
+  const n = group.length;
   const tipo = it.kind === 'photo' && n > 1 ? '▣ fotos' : (TIPO[it.kind] || it.kind);
   let titulo = it.title || (it.kind === 'photo' ? 'foto sin título' : 'sin título');
   if (it.kind === 'photo' && n > 1) titulo = `${n} fotos${it.album_name ? ` en ${it.album_name}` : ''}`;
   if (it.kind === 'note' && titulo.length > 80) titulo = titulo.slice(0, 80) + '…';
-  return h('li', {},
-    h('div', { style: 'min-width:0' },
-      h('div', { class: 'meta' }, `${fecha(it.date)} · ${tipo}`),
-      h('div', { class: 't' }, titulo),
-      sub ? h('div', { class: 'meta' }, sub) : null),
-    h('a', { class: 'btn', href: editHref(it) }, 'editar'));
+  const li = h('li', {});
+  const parts = [];
+  if (sel) {
+    const keys = group.map(g => `${g.kind}:${g.id}`);
+    const cb = h('input', { type: 'checkbox', class: 'pick', 'aria-label': `seleccionar ${titulo}`, checked: keys.every(k => sel.keys.has(k)) });
+    cb.addEventListener('change', () => { keys.forEach(k => (cb.checked ? sel.keys.add(k) : sel.keys.delete(k))); sel.onchange(); });
+    parts.push(cb);
+  }
+  parts.push(h('div', { style: 'min-width:0;flex:1' },
+    h('div', { class: 'meta' }, `${fecha(it.date)} · ${tipo}`),
+    h('div', { class: 't' }, titulo),
+    sub ? h('div', { class: 'meta' }, sub) : null));
+  if (n > 1) {
+    // Un lote de fotos: se despliega para editar cada una.
+    let abierto = null;
+    const ver = h('button', { type: 'button', class: 'btn', 'aria-expanded': 'false' }, `ver ${n}`);
+    ver.addEventListener('click', () => {
+      if (abierto) { abierto.remove(); abierto = null; }
+      else {
+        abierto = h('li', { class: 'sub' }, h('ul', { class: 'list sub' }, group.map(g => feedRow({ ...g, group: [g] }, sub, sel))));
+        li.after(abierto);
+      }
+      ver.setAttribute('aria-expanded', String(!!abierto));
+      ver.textContent = abierto ? 'cerrar' : `ver ${n}`;
+    });
+    parts.push(ver);
+  } else {
+    parts.push(h('a', { class: 'btn', href: editHref(it) }, 'editar'));
+  }
+  li.append(...parts);
+  return li;
+}
+
+async function accionLote(sel, action, btn) {
+  const entries = [], notes = [];
+  for (const k of sel.keys) {
+    const [kind, id] = k.split(':');
+    (kind === 'note' ? notes : entries).push(Number(id));
+  }
+  const n = entries.length + notes.length;
+  if (!n) return aviso('No hay nada seleccionado.', 'err');
+  if (action === 'delete' && !confirm(`¿Borrar ${n} ${n === 1 ? 'publicación' : 'publicaciones'}? Se borran también sus archivos. No se puede deshacer.`)) return;
+  await busy(btn, '…', async () => {
+    try {
+      await api('/app/api/entries/bulk', { method: 'POST', body: { action, entries, notes } });
+      const hecho = { publish: ['publicada', 'publicadas'], draft: ['pasada a borrador', 'pasadas a borrador'], delete: ['borrada', 'borradas'] }[action][n === 1 ? 0 : 1];
+      avisoTrasNavegar(`${n} ${n === 1 ? 'publicación' : 'publicaciones'} ${hecho}.`);
+      route();
+    } catch (e) { aviso(e, 'err'); }
+  });
 }
 
 async function viewInicio() {
   setTab('inicio');
-  setTop({ right: h('a', { href: SITE, target: '_blank', rel: 'noopener' }, 'ver la página ↗') });
+  const sel = seleccion();
+  const cuenta = h('span', { class: 'cuenta' }, '0');
+  const barra = h('div', { class: 'bulkbar', hidden: true },
+    h('div', { class: 'hint' }, cuenta, ' seleccionadas'),
+    h('div', { class: 'row' },
+      h('button', { type: 'button', class: 'btn dark', onclick: e => accionLote(sel, 'publish', e.currentTarget) }, 'publicar'),
+      h('button', { type: 'button', class: 'btn', onclick: e => accionLote(sel, 'draft', e.currentTarget) }, 'a borrador'),
+      h('button', { type: 'button', class: 'btn danger', onclick: e => accionLote(sel, 'delete', e.currentTarget) }, 'borrar')));
+  sel.onchange = () => { cuenta.textContent = String(sel.keys.size); };
+  const modo = h('button', { type: 'button', class: 'link' }, 'seleccionar');
+  modo.addEventListener('click', () => {
+    const on = !$view.classList.contains('selecting');
+    $view.classList.toggle('selecting', on);
+    barra.hidden = !on;
+    modo.textContent = on ? 'listo' : 'seleccionar';
+    if (!on) { sel.keys.clear(); $view.querySelectorAll('.pick').forEach(c => { c.checked = false; }); sel.onchange(); }
+  });
+  setTop({ left: modo, right: h('a', { href: SITE, target: '_blank', rel: 'noopener' }, 'ver la página ↗') });
   const banner = h('a', { class: 'banner', href: '#visitas', hidden: true });
   const stats = h('div', { class: 'stats', hidden: true });
   const drafts = h('ul', { class: 'list' });
@@ -270,7 +338,7 @@ async function viewInicio() {
     h('a', { class: 'big', href: '#publicar' }, '+ publicar algo'),
     banner, stats,
     h('h2', { class: 'sec' }, 'BORRADORES'), drafts,
-    h('h2', { class: 'sec' }, 'PUBLICADO'), pub, more);
+    h('h2', { class: 'sec' }, 'PUBLICADO'), pub, more, barra);
 
   refreshBadge().then(n => {
     if (!n) return;
@@ -289,7 +357,7 @@ async function viewInicio() {
   try {
     const d = await api('/app/api/feed?status=draft&limit=50');
     drafts.replaceChildren(...(d.items.length
-      ? groupFeed(d.items).map(it => feedRow(it, 'sin publicar'))
+      ? groupFeed(d.items).map(it => feedRow(it, 'sin publicar', sel))
       : [h('li', {}, h('p', { class: 'empty' }, 'No hay borradores.'))]));
   } catch (e) { aviso(e, 'err'); }
 
@@ -299,7 +367,7 @@ async function viewInicio() {
     const p = await api(`/app/api/feed?status=published&limit=${LIMIT}&offset=${offset}`);
     offset += p.items.length;
     if (offset === p.items.length && !p.items.length) pub.replaceChildren(h('li', {}, h('p', { class: 'empty' }, 'Todavía no hay nada publicado.')));
-    else pub.append(...groupFeed(p.items).map(it => feedRow(it)));
+    else pub.append(...groupFeed(p.items).map(it => feedRow(it, null, sel)));
     more.hidden = p.items.length < LIMIT;
   };
   more.addEventListener('click', () => busy(more, 'cargando…', loadPub).catch(e => aviso(e, 'err')));
@@ -308,8 +376,8 @@ async function viewInicio() {
 
 // --- publicar --------------------------------------------------------------------
 
-const TIPOS = [['fotos', '▣ fotos'], ['nota', '— nota'], ['escrito', '§ escrito'], ['ahora', '◷ ahora']];
-const AVISO_DEFECTO = { fotos: true, nota: false, escrito: true };
+const TIPOS = [['fotos', '▣ fotos'], ['video', '▶ video'], ['nota', '— nota'], ['escrito', '§ escrito'], ['ahora', '◷ ahora']];
+const AVISO_DEFECTO = { fotos: true, video: true, nota: false, escrito: true };
 
 async function viewPublicar(tipo = 'fotos', id = null) {
   setTab('publicar');
@@ -324,12 +392,13 @@ async function viewPublicar(tipo = 'fotos', id = null) {
     }, label)));
   const body = h('div', { style: 'display:flex;flex-direction:column;gap:18px' });
   $view.replaceChildren(seg, body);
-  const forms = { fotos: formFotos, nota: formNota, escrito: formEscrito, ahora: formAhora };
+  const forms = { fotos: formFotos, video: formVideo, nota: formNota, escrito: formEscrito, ahora: formAhora };
   await (forms[tipo] || formFotos)(body, id);
 }
 
 async function formFotos(root) {
-  let items = []; // {file, url, title}
+  let items = []; // {file, url, title, description, tags}
+  let detalles = false; // vista de lista con descripción y etiquetas por foto
   let albumes = [];
   const grid = h('div', { class: 'grid3' });
   const count = h('div', { class: 'lbl', style: 'font-weight:700;font-size:14px' }, 'fotos (0)');
@@ -342,11 +411,43 @@ async function formFotos(root) {
   const camara = h('input', { class: 'in', autocomplete: 'off' });
   const pelicula = h('input', { class: 'in', autocomplete: 'off', placeholder: 'vacío si es digital' });
   const tags = chipsInput();
+  const analoga = interruptor('analógicas', 'Fotos de película. Se marca solo si escribes la película.', false, () => {});
   const sw = avisoSwitch(AVISO_DEFECTO.fotos);
+  const borrador = h('button', { type: 'button', class: 'btn', style: 'min-height:48px;font-weight:700' }, 'guardar como borrador');
   const go = h('button', { type: 'button', class: 'go' }, 'publicar →');
+  const verDetalles = h('button', { type: 'button', class: 'link-btn' }, 'descripción y etiquetas por foto');
+  verDetalles.addEventListener('click', () => { detalles = !detalles; render(); });
+
+  const filaDetalle = (it, i) => {
+    const inp = (key, attrs, tag = 'input') => {
+      const el = h(tag, { class: 'in', value: it[key] || '', ...attrs });
+      el.addEventListener('input', () => { it[key] = el.value; });
+      return el;
+    };
+    it.bar = h('div', { class: 'bar' });
+    return h('div', { class: 'detalle' },
+      h('div', { class: 'thumb' },
+        h('img', { src: it.url, alt: it.title || `foto ${i + 1}` }),
+        h('button', { type: 'button', class: 'x', 'aria-label': `quitar ${it.title || `foto ${i + 1}`}`, onclick: () => { URL.revokeObjectURL(it.url); items.splice(i, 1); render(); } }, '×'),
+        it.bar),
+      h('div', { style: 'display:flex;flex-direction:column;gap:6px;min-width:0' },
+        inp('title', { placeholder: 'título', 'aria-label': `título de la foto ${i + 1}`, maxlength: 200 }),
+        inp('description', { rows: 2, placeholder: 'descripción (si no, la del lote)', 'aria-label': `descripción de la foto ${i + 1}`, maxlength: 4000 }, 'textarea'),
+        inp('tags', { placeholder: 'etiquetas propias, con coma', 'aria-label': `etiquetas de la foto ${i + 1}`, autocapitalize: 'none' })));
+  };
 
   const render = () => {
     count.textContent = `fotos (${items.length})`;
+    verDetalles.textContent = detalles ? 'volver a la cuadrícula' : 'descripción y etiquetas por foto';
+    verDetalles.hidden = items.length === 0;
+    grid.className = detalles ? 'detalles' : 'grid3';
+    if (detalles) {
+      grid.replaceChildren(...items.map(filaDetalle),
+        h('div', { class: 'adders', style: 'grid-template-columns:1fr 1fr;grid-template-rows:none;min-height:56px' },
+          h('label', { for: 'f-cam' }, '+ cámara'), camera,
+          h('label', { for: 'f-gal' }, '+ galería'), gallery));
+      return;
+    }
     grid.replaceChildren(
       ...items.map((it, i) => {
         const title = h('input', { value: it.title, 'aria-label': `título de la foto ${i + 1}`, placeholder: 'título' });
@@ -363,7 +464,7 @@ async function formFotos(root) {
   };
   const addFiles = async files => {
     for (const file of files) {
-      items.push({ file, url: URL.createObjectURL(file), title: '' });
+      items.push({ file, url: URL.createObjectURL(file), title: '', description: '', tags: '' });
       if (!fechaIn.value) { const d = await exifDate(file); if (d) fechaIn.value = d; }
     }
     render();
@@ -373,13 +474,14 @@ async function formFotos(root) {
   album.addEventListener('change', () => { albumNuevo.hidden = album.value !== '__nuevo'; if (!albumNuevo.hidden) albumNuevo.focus(); });
 
   root.replaceChildren(
-    h('div', { style: 'display:flex;flex-direction:column;gap:6px' }, count, grid),
+    h('div', { style: 'display:flex;flex-direction:column;gap:6px' }, h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px' }, count, verDetalles), grid),
     h('div', { class: 'field' }, h('label', { for: 'f-album' }, 'álbum'), album, albumNuevo),
     field('texto', texto, { opt: '(opcional)' }),
     tags.el,
     h('div', { class: 'two' }, field('cámara', camara), field('película', pelicula)),
+    analoga.el,
     field('cuándo la tomaste', fechaIn),
-    h('div', { class: 'footer' }, sw.el, go));
+    h('div', { class: 'footer' }, sw.el, borrador, go));
   render();
 
   leaving = () => items.length > 0;
@@ -395,25 +497,27 @@ async function formFotos(root) {
   camara.value = localStorage.getItem('app:ultima-camara') || '';
   pelicula.value = localStorage.getItem('app:ultima-pelicula') || '';
 
-  go.addEventListener('click', async () => {
+  const guardar = async (status, btn) => {
     if (!items.length) return aviso('Agrega al menos una foto.', 'err');
     const albumName = album.value === '__nuevo' ? albumNuevo.value.trim() : album.value;
     if (album.value === '__nuevo' && !albumName) return aviso('Ponle nombre al álbum nuevo.', 'err');
-    go.disabled = true;
+    const label = btn.textContent;
+    go.disabled = borrador.disabled = true;
     try {
       const files = [];
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
-        go.textContent = `subiendo ${i + 1}/${items.length}…`;
+        btn.textContent = `subiendo ${i + 1}/${items.length}…`;
         const up = it.uploaded || await uploadFile(it.file, p => { it.bar.style.width = `${Math.round(p * 100)}%`; });
         it.uploaded = up; // si algo falla despues, no se vuelve a subir
-        files.push({ ...up, title: it.title.trim() || null });
+        files.push({ ...up, title: it.title.trim() || null, description: it.description.trim() || null,
+          tags: it.tags.split(',').map(t => t.trim().toLowerCase()).filter(Boolean) });
       }
-      go.textContent = 'guardando…';
+      btn.textContent = 'guardando…';
       const r = await api('/app/api/photos', { method: 'POST', body: {
         files, album: albumName || null, text: texto.value, tags: tags.get(),
-        camera_model: camara.value, film_stock: pelicula.value, taken_at: fechaIn.value || null,
-        notify: sw.get(),
+        camera_model: camara.value, film_stock: pelicula.value, is_analog: analoga.get(),
+        taken_at: fechaIn.value || null, status, notify: status === 'published' && sw.get(),
       } });
       localStorage.setItem('app:ultimo-album', albumName || '');
       localStorage.setItem('app:ultima-camara', camara.value);
@@ -421,15 +525,21 @@ async function formFotos(root) {
       items.forEach(it => URL.revokeObjectURL(it.url));
       items = [];
       leaving = null;
-      avisoTrasNavegar(`Publicadas ${r.ids.length} ${r.ids.length === 1 ? 'foto' : 'fotos'}${r.notified ? ', y se avisó a los suscriptores' : ''}.`);
+      albumesCache = null;
+      const n = r.ids.length;
+      avisoTrasNavegar(status === 'draft'
+        ? `${n === 1 ? 'Foto guardada' : `${n} fotos guardadas`} como borrador.`
+        : `Publicadas ${n} ${n === 1 ? 'foto' : 'fotos'}${r.notified ? ', y se avisó a los suscriptores' : ''}.`);
       location.hash = '#inicio';
     } catch (e) {
       aviso(e, 'err');
     } finally {
-      go.disabled = false;
-      go.textContent = 'publicar →';
+      go.disabled = borrador.disabled = false;
+      btn.textContent = label;
     }
-  });
+  };
+  go.addEventListener('click', () => guardar('published', go));
+  borrador.addEventListener('click', () => guardar('draft', borrador));
 }
 
 async function formNota(root, id) {
@@ -522,6 +632,9 @@ async function formEscrito(root, id) {
   const titulo = h('input', { class: 'in', style: 'font-size:20px;font-weight:700', placeholder: 'título' });
   const ta = h('textarea', { class: 'in serif', rows: 14, placeholder: 'Escribe aquí. Acepta Markdown.' });
   const tagsIn = h('input', { class: 'in', placeholder: 'separadas por coma', autocapitalize: 'none' });
+  const slugIn = h('input', { class: 'in', placeholder: 'se arma sola con el título', autocapitalize: 'none', autocomplete: 'off' });
+  let slugTocado = false;
+  slugIn.addEventListener('input', () => { slugTocado = true; });
   const fotoIn = h('input', { type: 'file', accept: 'image/*', class: 'vh', id: 'f-esc-foto' });
   const sw = avisoSwitch(AVISO_DEFECTO.escrito);
   const borrador = h('button', { type: 'button', class: 'btn', style: 'min-height:48px;font-weight:700' }, 'guardar como borrador');
@@ -563,8 +676,21 @@ async function formEscrito(root, id) {
     field('título', titulo),
     h('div', { class: 'field' }, h('label', { for: 'f-esc-txt' }, 'texto'), toolbar, Object.assign(ta, { id: 'f-esc-txt' }), fotoIn),
     field('etiquetas', tagsIn),
+    field('dirección', slugIn, { opt: '(opcional)' }),
     borrador,
-    h('div', { class: 'footer' }, sw.el, go));
+    h('div', { class: 'footer' }, sw.el, go, id ? h('button', { type: 'button', class: 'btn danger', onclick: async ev => {
+      if (!confirm('¿Borrar este escrito? No se puede deshacer.')) return;
+      await busy(ev.currentTarget, 'borrando…', async () => {
+        try {
+          await api(`/app/api/entries/${id}`, { method: 'DELETE' });
+          localStorage.removeItem(DRAFT_KEY);
+          dirty = false;
+          leaving = null;
+          avisoTrasNavegar('Escrito borrado.');
+          location.hash = '#inicio';
+        } catch (e) { aviso(e, 'err'); }
+      });
+    } }, 'borrar escrito') : null));
 
   if (id) {
     try {
@@ -572,12 +698,13 @@ async function formEscrito(root, id) {
       titulo.value = p.title || '';
       ta.value = p.body || '';
       tagsIn.value = (p.tags || []).join(', ');
+      slugIn.value = p.slug || '';
       publicado = p.status === 'published';
       if (publicado) {
         sw.el.hidden = true;
         borrador.textContent = 'pasar a borrador';
         go.textContent = 'guardar →';
-        root.prepend(h('p', { class: 'hint' }, 'Publicado el ', fecha(p.published_at), ' en ', h('a', { href: `${BLOG}/${encodeURIComponent(p.slug)}`, target: '_blank', rel: 'noopener' }, 'el blog ↗'), '.'));
+        root.prepend(h('p', { class: 'hint' }, 'Publicado el ', fecha(p.published_at), '. ', h('a', { href: `${SITE}/escrito.html?slug=${encodeURIComponent(p.slug)}`, target: '_blank', rel: 'noopener' }, 'verlo en la página ↗')));
       }
     } catch (e) { aviso(e, 'err'); }
   }
@@ -599,6 +726,7 @@ async function formEscrito(root, id) {
     await busy(btn, 'guardando…', async () => {
       try {
         const payload = { title: titulo.value, body: ta.value, tags: tagsIn.value, status, notify: sw.get() };
+        if (slugTocado && slugIn.value.trim()) payload.slug = slugIn.value;
         const r = id
           ? await api(`/app/api/posts/${id}`, { method: 'PUT', body: payload })
           : await api('/app/api/posts', { method: 'POST', body: payload });
@@ -647,6 +775,178 @@ async function formAhora(root) {
       location.hash = '#inicio';
     } catch (e) { aviso(e, 'err'); }
   }));
+}
+
+// --- álbum con sugerencias -----------------------------------------------------
+
+let albumesCache = null;
+async function albumInput(value = '') {
+  const id = `albumes-${Math.random().toString(36).slice(2, 8)}`;
+  const input = h('input', { class: 'in', list: id, value: value || '', placeholder: 'sin álbum', autocomplete: 'off' });
+  const list = h('datalist', { id });
+  try {
+    albumesCache = albumesCache || (await api('/app/api/albums')).items;
+    list.replaceChildren(...albumesCache.map(a => h('option', { value: a.name })));
+  } catch {}
+  return { el: h('div', { class: 'field' }, h('label', { for: input.id = `f-${id}` }, 'álbum'), input, list), get: () => input.value.trim() };
+}
+
+// --- editar una foto o un video -------------------------------------------------
+// Lo mismo que /editar/{id} del panel: todos los campos, publicar o pasar a
+// borrador, y borrar (con el archivo en R2).
+
+async function viewEditar(id) {
+  setTab('inicio');
+  setTop({ title: 'Editar', left: h('a', { href: '#inicio' }, 'volver') });
+  $view.replaceChildren(h('p', { class: 'hint' }, 'Cargando…'));
+  let e;
+  try { e = await api(`/app/api/entries/${id}`); }
+  catch (err) { $view.replaceChildren(); aviso(err, 'err'); return; }
+  if (e.type === 'post') { location.hash = `#publicar/escrito/${id}`; return; }
+
+  let dirty = false;
+  const marca = () => { dirty = true; };
+  const esVideo = e.type === 'video';
+  const media = !e.url ? null : esVideo
+    ? h('video', { src: e.url, controls: true, preload: 'metadata', playsinline: true, style: 'width:100%;border:2px solid #000;display:block' })
+    : h('img', { src: e.url, alt: e.title || 'foto', style: 'width:100%;border:2px solid #000;display:block' });
+  const titulo = h('input', { class: 'in', value: e.title || '', maxlength: 200 });
+  const desc = h('textarea', { class: 'in', rows: 3, value: e.description || '', maxlength: 4000 });
+  const album = await albumInput(e.album_name);
+  const tags = chipsInput(e.tags || []);
+  const camara = h('input', { class: 'in', value: e.camera_model || '', autocomplete: 'off' });
+  const pelicula = h('input', { class: 'in', value: e.film_stock || '', autocomplete: 'off', placeholder: 'vacío si es digital' });
+  const analoga = interruptor(esVideo ? 'analógico' : 'analógica', 'Se marca sola si escribes la película.', !!e.is_analog, marca);
+  const fechaIn = h('input', { class: 'in', type: 'date', value: (e.taken_at || '').slice(0, 10) });
+  const slug = h('input', { class: 'in', value: e.slug || '', autocapitalize: 'none', autocomplete: 'off' });
+  const publicada = interruptor(esVideo ? 'publicado' : 'publicada', 'Si lo apagas, pasa a borrador y no se ve en la página.', e.status === 'published', () => {
+    marca();
+    sw.el.hidden = !(publicada.get() && e.status !== 'published');
+  });
+  const sw = avisoSwitch(true);
+  sw.el.hidden = true;
+  const go = h('button', { type: 'button', class: 'go' }, 'guardar →');
+  const borrar = h('button', { type: 'button', class: 'btn danger' }, esVideo ? 'borrar video' : 'borrar foto');
+
+  const form = h('div', { style: 'display:flex;flex-direction:column;gap:18px' },
+    media,
+    e.status === 'published' && e.slug
+      ? h('p', { class: 'hint' }, 'Publicada el ', fecha(e.published_at), '. ', h('a', { href: `${SITE}/foto.html?slug=${encodeURIComponent(e.slug)}`, target: '_blank', rel: 'noopener' }, 'verla en la página ↗'))
+      : h('p', { class: 'hint' }, 'Borrador: todavía no sale en la página.'),
+    field('título', titulo),
+    field('descripción', desc, { opt: '(opcional)' }),
+    album.el,
+    tags.el,
+    h('div', { class: 'two' }, field('cámara', camara), field('película', pelicula)),
+    analoga.el,
+    field('cuándo la tomaste', fechaIn),
+    field('dirección', slug, { opt: '(la parte final del enlace)' }),
+    h('div', { class: 'footer' }, publicada.el, sw.el, go, borrar));
+  form.addEventListener('input', marca);
+  form.addEventListener('change', marca);
+  $view.replaceChildren(form);
+  leaving = () => dirty;
+
+  go.addEventListener('click', () => busy(go, 'guardando…', async () => {
+    try {
+      const r = await api(`/app/api/entries/${id}`, { method: 'PUT', body: {
+        title: titulo.value, description: desc.value, album: album.get(), tags: tags.get(),
+        camera_model: camara.value, film_stock: pelicula.value, is_analog: analoga.get(),
+        taken_at: fechaIn.value || null, slug: slug.value,
+        status: publicada.get() ? 'published' : 'draft', notify: !sw.el.hidden && sw.get(),
+      } });
+      dirty = false;
+      leaving = null;
+      albumesCache = null;
+      avisoTrasNavegar(`Guardado${r.notified ? ', y se avisó a los suscriptores' : ''}.`);
+      location.hash = '#inicio';
+    } catch (err) { aviso(err, 'err'); }
+  }));
+  borrar.addEventListener('click', async () => {
+    if (!confirm(`¿Borrar ${esVideo ? 'este video' : 'esta foto'}? Se borra también el archivo. No se puede deshacer.`)) return;
+    await busy(borrar, 'borrando…', async () => {
+      try {
+        await api(`/app/api/entries/${id}`, { method: 'DELETE' });
+        leaving = null;
+        avisoTrasNavegar(esVideo ? 'Video borrado.' : 'Foto borrada.');
+        location.hash = '#inicio';
+      } catch (err) { aviso(err, 'err'); }
+    });
+  });
+}
+
+// --- subir un video ---------------------------------------------------------------
+
+function videoMeta(file) {
+  return new Promise(resolve => {
+    const url = URL.createObjectURL(file);
+    const v = document.createElement('video');
+    v.preload = 'metadata';
+    v.onloadedmetadata = () => {
+      resolve({ width: v.videoWidth || null, height: v.videoHeight || null, duration: isFinite(v.duration) ? Math.round(v.duration) : null });
+      URL.revokeObjectURL(url);
+    };
+    v.onerror = () => { URL.revokeObjectURL(url); resolve({ width: null, height: null, duration: null }); };
+    v.src = url;
+  });
+}
+
+async function formVideo(root) {
+  let file = null, previewUrl = null;
+  const fileIn = h('input', { type: 'file', accept: 'video/*', class: 'vh', id: 'f-video' });
+  const elegir = h('label', { for: 'f-video', class: 'btn dashed', style: 'display:flex;align-items:center;justify-content:center' }, '+ elegir o grabar un video');
+  const preview = h('div', {});
+  const bar = h('div', { class: 'bar-up', hidden: true }, h('div', {}));
+  const titulo = h('input', { class: 'in', maxlength: 200, placeholder: 'título' });
+  const desc = h('textarea', { class: 'in', rows: 3, maxlength: 4000, placeholder: 'algo sobre este video' });
+  const album = await albumInput(localStorage.getItem('app:ultimo-album') || '');
+  const tags = chipsInput();
+  const fechaIn = h('input', { class: 'in', type: 'date' });
+  const sw = avisoSwitch(AVISO_DEFECTO.video);
+  const borrador = h('button', { type: 'button', class: 'btn', style: 'min-height:48px;font-weight:700' }, 'guardar como borrador');
+  const go = h('button', { type: 'button', class: 'go' }, 'publicar →');
+
+  fileIn.addEventListener('change', () => {
+    file = fileIn.files[0] || null;
+    fileIn.value = '';
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = file ? URL.createObjectURL(file) : null;
+    preview.replaceChildren(file ? h('div', { class: 'thumb' },
+      h('video', { src: previewUrl, controls: true, playsinline: true, preload: 'metadata', style: 'width:100%;border:2px solid #000;display:block' }),
+      h('button', { type: 'button', class: 'x', 'aria-label': 'quitar video', onclick: () => { file = null; preview.replaceChildren(); } }, '×'),
+      h('div', { class: 'meta', style: 'font-size:13px' }, `${file.name} · ${(file.size / 1048576).toFixed(1)} MB`)) : '');
+    if (file && !fechaIn.value && file.lastModified) fechaIn.value = new Date(file.lastModified).toISOString().slice(0, 10);
+  });
+
+  root.replaceChildren(elegir, fileIn, preview, bar,
+    field('título', titulo), field('descripción', desc, { opt: '(opcional)' }),
+    album.el, tags.el, field('cuándo lo grabaste', fechaIn),
+    h('div', { class: 'footer' }, sw.el, borrador, go));
+  leaving = () => !!file;
+
+  const subir = (status, btn) => busy(btn, 'subiendo…', async () => {
+    if (!file) return aviso('Elige un video.', 'err');
+    try {
+      bar.hidden = false;
+      const meta = await videoMeta(file);
+      const up = await uploadFile(file, p => { bar.firstChild.style.width = `${Math.round(p * 100)}%`; btn.textContent = `subiendo ${Math.round(p * 100)}%…`; });
+      btn.textContent = 'guardando…';
+      const r = await api('/app/api/videos', { method: 'POST', body: {
+        file: { key: up.key, name: up.name, size: up.size, ...meta },
+        title: titulo.value, description: desc.value, album: album.get(), tags: tags.get(),
+        taken_at: fechaIn.value || null, status, notify: status === 'published' && sw.get(),
+      } });
+      localStorage.setItem('app:ultimo-album', album.get());
+      albumesCache = null;
+      file = null;
+      leaving = null;
+      avisoTrasNavegar(status === 'draft' ? 'Video guardado como borrador.' : `Video publicado${r.notified ? ', y se avisó a los suscriptores' : ''}.`);
+      location.hash = '#inicio';
+    } catch (e) { aviso(e, 'err'); }
+    finally { bar.hidden = true; }
+  });
+  borrador.addEventListener('click', () => subir('draft', borrador));
+  go.addEventListener('click', () => subir('published', go));
 }
 
 // --- textos de la página -----------------------------------------------------------
@@ -918,10 +1218,9 @@ function viewAjustes() {
   setTop({ title: 'Ajustes' });
   $view.replaceChildren(
     h('p', { class: 'hint' }, 'Conectado como ', h('strong', {}, me?.email || '—'), '.'),
-    h('a', { class: 'btn', href: '/panel', style: 'text-decoration:none;display:flex;align-items:center' }, 'abrir el panel completo'),
     h('a', { class: 'btn', href: SITE, target: '_blank', rel: 'noopener', style: 'text-decoration:none;display:flex;align-items:center' }, 'ver la página ↗'),
     h('a', { class: 'btn', href: '/cdn-cgi/access/logout', style: 'text-decoration:none;display:flex;align-items:center' }, 'cerrar sesión'),
-    h('p', { class: 'hint' }, 'Fotos y videos se editan en el panel completo. Para instalar la app: menú del navegador › «Agregar a pantalla de inicio».'));
+    h('p', { class: 'hint' }, 'Para instalar la app: en Android, menú ⋮ › «Instalar app»; en iPhone, desde Safari, Compartir › «Agregar a pantalla de inicio».'));
 }
 
 // --- router ------------------------------------------------------------------------
@@ -932,8 +1231,10 @@ async function route() {
   leaving = null;
   window.scrollTo(0, 0);
   const [name, a, b] = (location.hash.slice(1) || 'inicio').split('/');
+  $view.classList.remove('selecting');
   try {
-    if (name === 'publicar') await viewPublicar(a || 'fotos', b ? Number(b) : null);
+    if (name === 'editar' && a) await viewEditar(Number(a));
+    else if (name === 'publicar') await viewPublicar(a || 'fotos', b ? Number(b) : null);
     else if (name === 'visitas') await viewVisitas(a === 'publicadas' ? 'approved' : 'pending');
     else if (name === 'pagina') await viewPagina();
     else if (name === 'ajustes') viewAjustes();

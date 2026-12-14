@@ -38,10 +38,14 @@ Tras desplegar, `GET /init` tambien crea las tablas (idempotente). Panel en `/pa
 
 ## App para publicar desde el móvil (PWA)
 
-En `/app/` hay una app instalable para publicar desde el teléfono: fotos (cámara
-o galería, en lote, con álbum, etiquetas, cámara, película y fecha leída del
-EXIF), notas cortas con foto opcional, escritos en Markdown (borrador o
-publicado, con respaldo local mientras escribes) y las líneas de `/ahora`.
+En `/app/` hay una app instalable para publicar desde el teléfono, que hace
+todo lo del panel completo: fotos (cámara o galería, en lote, con álbum,
+etiquetas, cámara, película, analógica y fecha leída del EXIF; descripción y
+etiquetas propias por foto), videos, notas cortas con foto opcional, escritos en
+Markdown (borrador o publicado, con respaldo local mientras escribes y dirección
+opcional) y las líneas de `/ahora`. Cualquier publicación se edita con todos sus
+campos o se borra (con su archivo en R2), y en el inicio se pueden seleccionar
+varias para publicarlas, pasarlas a borrador o borrarlas de una vez.
 En la pestaña «página» se editan los textos fijos del sitio: perfil, fijado,
 página `/ahora` completa, «me gusta», sitios que sigo y mis otras páginas
 (`GET /app/api/pagina`, `PUT /app/api/pagina/{bloque}`; el sitio los lee de

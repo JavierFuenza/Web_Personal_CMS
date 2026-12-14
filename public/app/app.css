@@ -74,8 +74,8 @@ ul.list .btn { flex: none; text-decoration: none; display: flex; align-items: ce
 textarea.in { resize: vertical; }
 textarea.serif { font-family: var(--serif); font-size: 17px; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.seg { display: grid; grid-template-columns: repeat(4, 1fr); border: 2px solid var(--fg); }
-.seg button { background: var(--bg); border: none; min-height: 52px; font-size: 14px; padding: 0 2px; }
+.seg { display: grid; grid-template-columns: repeat(5, 1fr); border: 2px solid var(--fg); }
+.seg button { background: var(--bg); border: none; min-height: 52px; font-size: 13px; padding: 0 2px; }
 .seg button + button { border-left: 2px solid var(--fg); }
 .seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); font-weight: 700; }
 .seg.two-tabs { grid-template-columns: 1fr 1fr; }
@@ -115,3 +115,21 @@ textarea.serif { font-family: var(--serif); font-size: 17px; }
 .card .actions { display: flex; gap: 6px; margin-top: 12px; }
 .card .actions .btn { flex: 1; }
 .card .actions .btn.danger { flex: none; }
+
+/* seleccion y acciones en lote (inicio) */
+.pick { display: none; flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--acc); }
+.selecting .pick { display: block; }
+ul.list li.sub { display: block; padding: 0 0 0 16px; border-bottom: 1px solid var(--fg); }
+ul.list.sub { margin: 0; }
+ul.list.sub li:last-child { border-bottom: none; }
+.bulkbar { position: sticky; bottom: calc(62px + env(safe-area-inset-bottom)); z-index: 2; background: var(--bg); border: 2px solid var(--fg); padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.bulkbar .btn { flex: 1; }
+.bulkbar .btn.danger { border-color: var(--acc); }
+
+/* subir: detalles por foto y progreso del video */
+.link-btn { background: none; border: none; padding: 4px 0; text-decoration: underline; text-underline-offset: 3px; font-size: 13px; }
+.detalles { display: flex; flex-direction: column; gap: 12px; }
+.detalle { display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: start; }
+.detalle .in { min-height: 40px; padding: 6px 8px; font-size: 14px; }
+.bar-up { height: 8px; border: 2px solid var(--fg); }
+.bar-up > div { height: 100%; width: 0; background: var(--acc); transition: width .2s; }
