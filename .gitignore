@@ -239,3 +239,6 @@ pylock.toml
 # estado de miniflare
 .mf/
 node_modules/
+# Tests
+__pycache__/
+.pytest_cache/
