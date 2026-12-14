@@ -79,7 +79,7 @@ def plain(markdown, length=None):
     text = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"(?m)^[ \t]*(?:#{1,6}|>|[-*+]|\d+\.)[ \t]+", "", text)
-    text = re.sub(r"[*_~`]+", "", text)
+    text = re.sub(r"[*_~`]+|==", "", text)
     text = " ".join(text.split())
     if length and len(text) > length:
         text = text[:length].rsplit(" ", 1)[0].rstrip(",.;:") + "…"
