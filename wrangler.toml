@@ -3,6 +3,12 @@ main = "src/main.py"
 compatibility_date = "2026-06-17"
 compatibility_flags = ["python_workers"]
 
+# El CMS solo se alcanza por cms.javierfuenzam.com, que protege Cloudflare Access.
+# Sin esto, *.workers.dev y las URLs de vista previa de cada rama (que usan la
+# misma D1 y el mismo R2 de produccion) quedarian abiertas sin Access.
+workers_dev = false
+preview_urls = false
+
 # D1: el binding "DB" debe coincidir con env.DB en el codigo.
 # Rellena database_id tras: npx wrangler d1 create cms
 [[d1_databases]]

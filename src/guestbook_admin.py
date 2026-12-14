@@ -9,12 +9,13 @@ Tabla: guestbook_entry (ver sql/guestbook_newsletter.sql en Api-Web-Personal).
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 import db
+from access import require_access
 
-router = APIRouter(prefix="/app/api/guestbook")
+router = APIRouter(prefix="/app/api/guestbook", dependencies=[Depends(require_access)])
 
 MAX_REPLY = 1000
 _COLUMNS = ("id, name, website, message, reply, status, flag, link_count, "

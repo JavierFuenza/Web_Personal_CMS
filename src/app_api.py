@@ -33,19 +33,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 import app_db
 import db
 import uploads
+from access import require_access
 
 MAX_NOTE = 500
 MAX_AHORA_LINES = 12
 MAX_AHORA_LINE = 200
-
-
-def require_access(request: Request):
-    env = request.scope["env"]
-    if getattr(env, "APP_DEV", None) == "1":
-        return "dev"
-    if not request.headers.get("cf-access-jwt-assertion"):
-        raise HTTPException(status_code=401, detail="Falta la sesion de Cloudflare Access")
-    return request.headers.get("cf-access-authenticated-user-email") or ""
 
 
 router = APIRouter(prefix="/app/api", dependencies=[Depends(require_access)])

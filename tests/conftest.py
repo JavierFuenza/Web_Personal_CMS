@@ -30,6 +30,11 @@ CREATE TABLE entry (
     status TEXT NOT NULL DEFAULT 'draft', created_at TEXT, published_at TEXT);
 CREATE TABLE note (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT, file_path TEXT,
     width INTEGER, height INTEGER, status TEXT, created_at TEXT, published_at TEXT);
+CREATE TABLE tag (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE);
+CREATE TABLE entry_tag (entry_id INTEGER NOT NULL, tag_id INTEGER NOT NULL,
+    PRIMARY KEY (entry_id, tag_id));
+CREATE TABLE ahora_snapshot (id INTEGER PRIMARY KEY AUTOINCREMENT, lines TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%S', 'now')));
 """
 
 
@@ -111,6 +116,21 @@ def env():
 
 @pytest.fixture
 def client(env):
+    from fastapi.testclient import TestClient
+    import main
+
+    async def app(scope, receive, send):
+        scope["env"] = env
+        await main.app(scope, receive, send)
+
+    # Las rutas /app/api exigen la cabecera que agrega Cloudflare Access.
+    return TestClient(app, headers={"Cf-Access-Jwt-Assertion": "test",
+                                    "Cf-Access-Authenticated-User-Email": "javier@example.com"})
+
+
+@pytest.fixture
+def anon(env):
+    """Cliente sin la cabecera de Access."""
     from fastapi.testclient import TestClient
     import main
 

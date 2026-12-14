@@ -60,8 +60,9 @@ Puesta en marcha:
 
 1. Desplegar y abrir `GET /init` una vez (crea `note` y `ahora_snapshot`).
 2. La política de Access debe cubrir todo el host del CMS (incluido `/app/`).
-   Para que Access no se pueda saltar, desactivar la URL `*.workers.dev` del
-   Worker (`workers_dev = false`) o protegerla también con Access.
+   Para que Access no se pueda saltar, `wrangler.toml` apaga la URL
+   `*.workers.dev` y las URLs de vista previa por rama (`workers_dev = false`,
+   `preview_urls = false`): usan la misma D1 y el mismo R2 de producción.
 3. CORS del bucket R2: el origen del CMS ya debe estar permitido para `PUT`
    (es el mismo que usa el panel).
 4. En el teléfono, abrir `https://<host-del-cms>/app/`, iniciar sesión en
@@ -70,7 +71,8 @@ Puesta en marcha:
 
 ## Libro de visitas y newsletter (JSON para la app)
 
-Detrás de Cloudflare Access como el resto del CMS. Las tablas se crean con
+Detrás de Cloudflare Access como el resto del CMS, y con la misma cabecera
+obligatoria que `/app/api` (`src/access.py`). Las tablas se crean con
 `sql/guestbook_newsletter.sql` del repo Api-Web-Personal (misma D1 `cms`). La
 API pública recibe las firmas y las suscripciones; aquí se modera y se envía.
 

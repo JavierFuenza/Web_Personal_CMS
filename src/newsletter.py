@@ -22,13 +22,14 @@ Tablas: subscriber, newsletter_campaign, newsletter_delivery
 import re
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 import db
 import mailer
+from access import require_access
 
-router = APIRouter(prefix="/app/api/newsletter")
+router = APIRouter(prefix="/app/api/newsletter", dependencies=[Depends(require_access)])
 
 UNSUB_PLACEHOLDER = "{{UNSUBSCRIBE_URL}}"
 DEFAULT_BATCH = 45            # correos por invocacion (limite de subrequests)
@@ -178,6 +179,8 @@ async def load_content(env, kind, ids):
             raise LookupError(f"No existe {kind} {i}")
         if kind != "note" and item["type"] != kind:
             raise ValueError(f"La entrada {i} es {item['type']}, no {kind}")
+        if item.get("status") != "published":
+            raise ValueError(f"{kind} {i} no está publicado: el correo enlazaría a una página que no existe")
         items.append(item)
     return kind, items
 
