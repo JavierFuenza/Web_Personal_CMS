@@ -3,6 +3,12 @@ main = "src/main.py"
 compatibility_date = "2026-06-17"
 compatibility_flags = ["python_workers"]
 
+# El CMS solo se alcanza por cms.javierfuenzam.com, que protege Cloudflare Access.
+# Sin esto, *.workers.dev y las URLs de vista previa de cada rama (que usan la
+# misma D1 y el mismo R2 de produccion) quedarian abiertas sin Access.
+workers_dev = false
+preview_urls = false
+
 # D1: el binding "DB" debe coincidir con env.DB en el codigo.
 # Rellena database_id tras: npx wrangler d1 create cms
 [[d1_databases]]
@@ -38,3 +44,30 @@ directory = "public"
 [vars]
 R2_ACCOUNT_ID = "f4d45bb160f96ca211298a8658c8cf08"
 R2_BUCKET = "cms-media"
+# URL publica del bucket (la misma que usa la API): previsualizaciones de la app,
+# imagenes en escritos y en el newsletter.
+R2_PUBLIC_BASE = "https://media.javierfuenzam.com"
+SITE_BASE = "https://javierfuenzam.com"
+API_BASE = "https://api.javierfuenzam.com"
+NEWSLETTER_FROM = "newsletter@javierfuenzam.com"
+NEWSLETTER_FROM_NAME = "Javier Fuenzalida"
+NEWSLETTER_BATCH = "45"
+# URLs publicas del contenido ({slug}, {id}, {album_id}); cambiarlas si el rediseno las mueve.
+POST_URL = "https://javierfuenzam.com/escrito.html?slug={slug}"
+PHOTO_URL = "https://javierfuenzam.com/foto.html?slug={slug}"
+ALBUM_URL = "https://javierfuenzam.com/album.html?album={album_id}"
+NOTE_URL = "https://javierfuenzam.com/#nota-{id}"
+GUESTBOOK_URL = "https://javierfuenzam.com/visitas.html"
+# Secret opcional: npx wrangler secret put NEWSLETTER_REPLY_TO
+
+# --- Newsletter y libro de visitas -------------------------------------------------
+# Correo saliente con Cloudflare Email Sending por su API REST (ver src/mailer.py:
+# el binding send_email falla desde Python Workers). La cuenta sale de
+# R2_ACCOUNT_ID. En Workers Free solo se puede mandar a direcciones verificadas;
+# para cualquier suscriptor hace falta Workers Paid.
+# Secret obligatorio para mandar correo:
+#   npx wrangler secret put EMAIL_API_TOKEN --name web-personal-cms
+
+# Cada 5 minutos manda el siguiente lote de correos pendientes.
+[triggers]
+crons = ["*/5 * * * *"]

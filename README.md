@@ -35,3 +35,68 @@ Tras desplegar, `GET /init` tambien crea las tablas (idempotente). Panel en `/pa
   en `file_path`. Soporta single y batch (multiples archivos con metadata propia).
   Dimensiones de imagen via Pillow; `duration` de video queda NULL.
   Pendiente: URL publica del bucket y mostrar las imagenes en el panel.
+
+## App para publicar desde el móvil (PWA)
+
+En `/app/` hay una app instalable para publicar desde el teléfono: fotos (cámara
+o galería, en lote, con álbum, etiquetas, cámara, película y fecha leída del
+EXIF), notas cortas con foto opcional, escritos en Markdown (borrador o
+publicado, con respaldo local mientras escribes) y las líneas de `/ahora`.
+También modera el libro de visitas y muestra las estadísticas del newsletter
+cuando esos módulos están desplegados.
+
+- Frontend: `public/app/` (HTML, CSS y JS sin build; `sw.js` cachea solo el
+  cascarón, nunca los datos).
+- API: `src/app_api.py` (rutas `/app/api/*`) y `src/app_db.py` (tablas `note`
+  y `ahora_snapshot`). Las fotos se suben con la misma URL firmada del panel
+  (`POST /upload-url`, PUT directo a R2).
+- Autenticación: la de **Cloudflare Access** del panel. La app está en el mismo
+  host, así que no hay tokens propios. Además, cada ruta de `/app/api` exige la
+  cabecera `Cf-Access-Jwt-Assertion` y responde 401 si falta, para que un
+  despliegue sin Access no quede abierto. En dev local: `APP_DEV = "1"` en
+  `.dev.vars`.
+
+Puesta en marcha:
+
+1. Desplegar y abrir `GET /init` una vez (crea `note` y `ahora_snapshot`).
+2. La política de Access debe cubrir todo el host del CMS (incluido `/app/`).
+   Para que Access no se pueda saltar, `wrangler.toml` apaga la URL
+   `*.workers.dev` y las URLs de vista previa por rama (`workers_dev = false`,
+   `preview_urls = false`): usan la misma D1 y el mismo R2 de producción.
+3. CORS del bucket R2: el origen del CMS ya debe estar permitido para `PUT`
+   (es el mismo que usa el panel).
+4. En el teléfono, abrir `https://<host-del-cms>/app/`, iniciar sesión en
+   Access y elegir «Agregar a pantalla de inicio». La sesión dura lo que diga
+   la política de Access (conviene subirla a 1 mes para esta app).
+
+## Libro de visitas y newsletter (JSON para la app)
+
+Detrás de Cloudflare Access como el resto del CMS, y con la misma cabecera
+obligatoria que `/app/api` (`src/access.py`). Las tablas se crean con
+`sql/guestbook_newsletter.sql` del repo Api-Web-Personal (misma D1 `cms`). La
+API pública recibe las firmas y las suscripciones; aquí se modera y se envía.
+
+| Método | Ruta | Qué hace |
+| --- | --- | --- |
+| GET | `/app/api/guestbook?status=pending\|approved` | Firmas `{items, total, counts}`. Cada una trae `flag` si parece spam. |
+| PATCH | `/app/api/guestbook/{id}` | `{status?: "approved"\|"pending", reply?: string}`. "Aprobar y responder" es una sola llamada. `reply: ""` borra la respuesta. |
+| DELETE | `/app/api/guestbook/{id}` | Borra la firma. |
+| GET | `/app/api/newsletter/stats` | `{subscribers, pending_confirmation, unsubscribed, last_sent_at, sending}` |
+| GET | `/app/api/newsletter/subscribers?status=active` | Lista de suscriptores. |
+| POST | `/app/api/newsletter/preview` | `{kind, ids, intro?, subject?}` → `{subject, html, text}` |
+| POST | `/app/api/newsletter/send` | Igual que preview. Con `test_to` manda una sola prueba; sin él avisa a todos. No repite un aviso del mismo contenido salvo `force: true`. |
+| GET | `/app/api/newsletter/campaigns` | Últimos envíos con su avance. |
+| POST | `/app/api/newsletter/campaigns/{id}/process` | Manda el siguiente lote sin esperar al cron. |
+
+`kind` es `post`, `photo`, `video` (tabla `entry`) o `note`. Solo `photo` acepta
+varios ids (un lote del mismo álbum se avisa como "35 fotos en …").
+
+Desde Python: `await newsletter.notify_entry(env, "photo", [40, 41], intro=None)`.
+
+El envío es por lotes de `NEWSLETTER_BATCH` correos (45 por defecto). El primero
+sale al tiro y el cron de cada 5 minutos (`Default.scheduled`) manda el resto.
+Si Email Service responde por cuota o límite de tasa, lo pendiente queda para
+la próxima vuelta. Cada correo lleva su enlace de baja y `List-Unsubscribe`
+con one-click (Gmail y Yahoo lo exigen).
+
+Pruebas: `uv run --with fastapi --with jinja2 --with python-multipart --with httpx --with pytest pytest tests`

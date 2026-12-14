@@ -5,11 +5,18 @@ import re
 import db
 import views
 import uploads
+import app_api
+import app_db
+import guestbook_admin
+import newsletter
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from jinja2 import Environment, DictLoader, select_autoescape
 
 app = FastAPI()
+app.include_router(app_api.router)
+app.include_router(guestbook_admin.router)
+app.include_router(newsletter.router)
 
 # Templates embebidos (sin filesystem en runtime). /static lo sirve Workers
 # Assets (ver wrangler.toml), no FastAPI.
@@ -29,11 +36,16 @@ class Default(WorkerEntrypoint):
     async def fetch(self, request):
         return await asgi.fetch(app, request, self.env)
 
+    # Cron (wrangler.toml [triggers]): manda los lotes pendientes del newsletter.
+    async def scheduled(self, controller, env=None, ctx=None):
+        await newsletter.run_scheduled(env or self.env)
+
 
 @app.get("/init")
 async def init(request: Request):
     env = request.scope["env"]
     await db.init_db(env)
+    await app_db.init_db(env)
     return {"status": "ok"}
 
 @app.get("/panel", response_class=HTMLResponse)
