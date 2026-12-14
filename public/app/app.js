@@ -204,8 +204,50 @@ function chipsInput(initial = []) {
   return { el: h('div', { class: 'field' }, h('span', { class: 'lbl' }, 'etiquetas'), chips, input), get: () => { add(); return tags; } };
 }
 
-// Recordatorio del formato que acepta el sitio en notas, fotos y la pestaña «página».
-const AYUDA_FORMATO = '**negrita**, *cursiva*, ~~tachado~~, ==resaltado== y [enlace](https://…)';
+// Recordatorio del formato que acepta el sitio (JFM.formato en el sitio):
+// notas, fotos, videos, la pestaña «página» y, con más bloques, los escritos.
+const FORMATO = [
+  ['**negrita**', () => h('strong', {}, 'negrita')],
+  ['*cursiva* o _cursiva_', () => h('em', {}, 'cursiva')],
+  ['~~tachado~~', () => h('del', {}, 'tachado')],
+  ['==resaltado==', () => h('mark', {}, 'resaltado')],
+  ['`código`', () => h('code', {}, 'código')],
+  ['[texto](https://…)', () => h('a', { href: '#', onclick: e => e.preventDefault() }, 'texto')],
+];
+const FORMATO_ESCRITO = [
+  ['## Subtítulo', () => h('strong', { style: 'font-size:17px' }, 'Subtítulo')],
+  ['- uno\n- dos', () => h('ul', { style: 'margin:0;padding-left:18px' }, h('li', {}, 'uno'), h('li', {}, 'dos'))],
+  ['1. uno\n2. dos', () => h('ol', { style: 'margin:0;padding-left:18px' }, h('li', {}, 'uno'), h('li', {}, 'dos'))],
+  ['> una cita', () => h('blockquote', { style: 'margin:0;padding-left:8px;border-left:4px solid #000' }, 'una cita')],
+  ['---', () => h('hr', { style: 'border:none;border-top:2px solid #000;margin:8px 0' })],
+  ['![texto](https://…)', () => h('span', {}, 'una imagen (botón ▣)')],
+  ['línea en blanco', () => h('span', {}, 'párrafo nuevo')],
+];
+
+function tablaFormato(escrito = false) {
+  const filas = escrito ? [...FORMATO, ...FORMATO_ESCRITO] : FORMATO;
+  return h('table', { class: 'formato' },
+    h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'escribes'), h('th', { scope: 'col' }, 'sale'))),
+    h('tbody', {}, filas.map(([md, sale]) => h('tr', {},
+      h('td', {}, h('code', { style: 'white-space:pre' }, md)), h('td', {}, sale())))));
+}
+
+// Botón «md» de la barra de arriba: abre la tabla en un modal, en cualquier vista.
+function abrirFormato() {
+  const dlg = document.getElementById('dlg-md');
+  const cerrar = () => (dlg.close ? dlg.close() : dlg.removeAttribute('open'));
+  dlg.replaceChildren(h('div', { class: 'modal-body' },
+    h('div', { class: 'modal-top' },
+      h('h2', { id: 'dlg-md-t' }, 'Formato de los textos'),
+      h('button', { type: 'button', class: 'btn', 'aria-label': 'cerrar', onclick: cerrar }, '×')),
+    h('p', { class: 'hint' }, 'Notas, descripciones de fotos y videos, y la pestaña «página» aceptan las primeras seis filas. Los escritos aceptan todas.'),
+    tablaFormato(true),
+    h('p', { class: 'hint' }, 'Sin formato (texto tal cual): títulos, álbumes, etiquetas y las respuestas del libro de visitas.')));
+  if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
+}
+document.getElementById('btn-md').addEventListener('click', abrirFormato);
+// Tocar fuera del contenido (el fondo) también cierra.
+document.getElementById('dlg-md').addEventListener('click', e => { if (e.target === e.currentTarget && e.currentTarget.close) e.currentTarget.close(); });
 
 function avisoSwitch(on) {
   let state = on;
@@ -331,7 +373,7 @@ async function viewInicio() {
     modo.textContent = on ? 'listo' : 'seleccionar';
     if (!on) { sel.keys.clear(); $view.querySelectorAll('.pick').forEach(c => { c.checked = false; }); sel.onchange(); }
   });
-  setTop({ left: modo, right: h('a', { href: SITE, target: '_blank', rel: 'noopener' }, 'ver la página ↗') });
+  setTop({ left: modo, right: h('a', { href: SITE, target: '_blank', rel: 'noopener', 'aria-label': 'ver la página' }, 'ver ↗') });
   const banner = h('a', { class: 'banner', href: '#visitas', hidden: true });
   const stats = h('div', { class: 'stats', hidden: true });
   const drafts = h('ul', { class: 'list' });
@@ -379,10 +421,12 @@ async function viewInicio() {
 
 // --- publicar --------------------------------------------------------------------
 
-const TIPOS = [['fotos', '▣ fotos'], ['video', '▶ video'], ['nota', '— nota'], ['escrito', '§ escrito'], ['ahora', '◷ ahora']];
+const TIPOS = [['fotos', '▣ fotos'], ['video', '▶ video'], ['nota', '— nota'], ['escrito', '§ escrito']];
 const AVISO_DEFECTO = { fotos: true, video: true, nota: false, escrito: true };
 
 async function viewPublicar(tipo = 'fotos', id = null) {
+  // /ahora se edita entero en la pestaña «página» (la portada toma de ahí su lista).
+  if (tipo === 'ahora') { location.hash = '#pagina'; return; }
   setTab('publicar');
   setTop({
     title: id ? 'Editar' : 'Publicar',
@@ -395,7 +439,7 @@ async function viewPublicar(tipo = 'fotos', id = null) {
     }, label)));
   const body = h('div', { style: 'display:flex;flex-direction:column;gap:18px' });
   $view.replaceChildren(seg, body);
-  const forms = { fotos: formFotos, video: formVideo, nota: formNota, escrito: formEscrito, ahora: formAhora };
+  const forms = { fotos: formFotos, video: formVideo, nota: formNota, escrito: formEscrito };
   await (forms[tipo] || formFotos)(body, id);
 }
 
@@ -480,7 +524,6 @@ async function formFotos(root) {
     h('div', { style: 'display:flex;flex-direction:column;gap:6px' }, h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px' }, count, verDetalles), grid),
     h('div', { class: 'field' }, h('label', { for: 'f-album' }, 'álbum'), album, albumNuevo),
     field('texto', texto, { opt: '(opcional)' }),
-    h('p', { class: 'hint', style: 'margin-top:-12px' }, `Acepta ${AYUDA_FORMATO}.`),
     tags.el,
     h('div', { class: 'two' }, field('cámara', camara), field('película', pelicula)),
     analoga.el,
@@ -577,7 +620,6 @@ async function formNota(root, id) {
 
   root.replaceChildren(
     field('nota', txt),
-    h('p', { class: 'hint', style: 'margin-top:-12px' }, `Acepta ${AYUDA_FORMATO}.`),
     h('div', { style: 'display:flex;justify-content:space-between;align-items:center;font-size:14px;margin-top:-8px' },
       h('label', { for: 'f-nota-foto', class: 'btn', style: 'display:inline-flex;align-items:center' }, '+ adjuntar foto'), fileIn, counter),
     preview,
@@ -755,34 +797,6 @@ async function formEscrito(root, id) {
   go.addEventListener('click', () => guardar('published', go));
 }
 
-async function formAhora(root) {
-  const list = h('div', { style: 'display:flex;flex-direction:column;gap:10px' });
-  const add = h('button', { type: 'button', class: 'btn dashed' }, '+ añadir línea');
-  const go = h('button', { type: 'button', class: 'go' }, 'actualizar /ahora →');
-  const info = h('p', { class: 'hint' }, 'Lo que estás haciendo estos días. Sale en la portada y en /ahora; la fecha se actualiza sola.');
-  let lines = [];
-  const render = () => list.replaceChildren(...lines.map((l, i) => {
-    const input = h('input', { class: 'in grow', value: l, 'aria-label': `línea ${i + 1}`, maxlength: 200 });
-    input.addEventListener('input', () => { lines[i] = input.value; });
-    return h('div', { class: 'row' }, input,
-      h('button', { type: 'button', class: 'btn', style: 'width:48px;flex:none', 'aria-label': `quitar línea ${i + 1}`, onclick: () => { lines.splice(i, 1); render(); } }, '×'));
-  }));
-  add.addEventListener('click', () => { lines.push(''); render(); list.lastElementChild?.querySelector('input')?.focus(); });
-  root.replaceChildren(info, list, add, h('div', { class: 'footer' }, go));
-  try {
-    const a = await api('/app/api/ahora');
-    lines = a.lines.length ? a.lines : [''];
-    if (a.updated_at) info.append(` Última vez: ${fecha(a.updated_at)}.`);
-  } catch (e) { lines = ['']; aviso(e, 'err'); }
-  render();
-  go.addEventListener('click', () => busy(go, 'guardando…', async () => {
-    try {
-      await api('/app/api/ahora', { method: 'PUT', body: { lines: lines.map(l => l.trim()).filter(Boolean) } });
-      avisoTrasNavegar('/ahora actualizado.');
-      location.hash = '#inicio';
-    } catch (e) { aviso(e, 'err'); }
-  }));
-}
 
 // --- álbum con sugerencias -----------------------------------------------------
 
@@ -842,7 +856,6 @@ async function viewEditar(id) {
       : h('p', { class: 'hint' }, 'Borrador: todavía no sale en la página.'),
     field('título', titulo),
     field('descripción', desc, { opt: '(opcional)' }),
-    h('p', { class: 'hint', style: 'margin-top:-12px' }, `Acepta ${AYUDA_FORMATO}.`),
     album.el,
     tags.el,
     h('div', { class: 'two' }, field('cámara', camara), field('película', pelicula)),
@@ -928,7 +941,6 @@ async function formVideo(root) {
 
   root.replaceChildren(elegir, fileIn, preview, bar,
     field('título', titulo), field('descripción', desc, { opt: '(opcional)' }),
-    h('p', { class: 'hint', style: 'margin-top:-12px' }, `Acepta ${AYUDA_FORMATO}.`),
     album.el, tags.el, field('cuándo lo grabaste', fechaIn),
     h('div', { class: 'footer' }, sw.el, borrador, go));
   leaving = () => !!file;
@@ -1098,13 +1110,13 @@ async function viewPagina() {
   const fechaDe = k => datos[k]?.updated_at;
 
   $view.replaceChildren(
-    h('p', { class: 'hint' }, `Los textos fijos de javierfuenzam.com. Aceptan ${AYUDA_FORMATO}.`),
+    h('p', { class: 'hint' }, 'Los textos fijos de javierfuenzam.com.'),
     bloquePagina('PERFIL', 'La cabecera de la portada.', [nombre.el, alias.el, desc.el],
       guardar('perfil', () => ({ nombre: nombre.get(), alias: alias.get(), descripcion: desc.get() })), fechaDe('perfil')),
     bloquePagina('FIJADO', null, [fijVisible.el, fijTitulo.el, fijTexto.el],
       guardar('fijado', () => ({ visible: fijVisible.get(), titulo: fijTitulo.get(), texto: fijTexto.get() })), fechaDe('fijado')),
-    bloquePagina('PÁGINA /AHORA', 'La página completa. La lista corta de la portada se cambia en publicar › ◷ ahora. Para un sello en proyectos, empieza la línea con [en curso], [largo plazo] o [idea].',
-      [bajada.el, ...secciones.els, h('a', { href: '#publicar/ahora', class: 'hint' }, 'cambiar la lista corta de la portada →')],
+    bloquePagina('PÁGINA /AHORA', 'Lo que estás haciendo. Sale completo en /ahora, y la portada muestra la primera línea de cada sección. Para un sello en proyectos, empieza la línea con [en curso], [largo plazo] o [idea].',
+      [bajada.el, ...secciones.els],
       guardar('ahora', () => ({ bajada: bajada.get(), secciones: secciones.get() })), fechaDe('ahora')),
     bloquePagina('ME GUSTA', 'La columna lateral de la portada.', [gusta.el],
       guardar('me_gusta', () => ({ texto: gusta.get() })), fechaDe('me_gusta')),
@@ -1229,7 +1241,8 @@ function viewAjustes() {
     h('p', { class: 'hint' }, 'Conectado como ', h('strong', {}, me?.email || '—'), '.'),
     h('a', { class: 'btn', href: SITE, target: '_blank', rel: 'noopener', style: 'text-decoration:none;display:flex;align-items:center' }, 'ver la página ↗'),
     h('a', { class: 'btn', href: '/cdn-cgi/access/logout', style: 'text-decoration:none;display:flex;align-items:center' }, 'cerrar sesión'),
-    h('p', { class: 'hint' }, 'Para instalar la app: en Android, menú ⋮ › «Instalar app»; en iPhone, desde Safari, Compartir › «Agregar a pantalla de inicio».'));
+    h('p', { class: 'hint' }, 'Para instalar la app: en Android, menú ⋮ › «Instalar app»; en iPhone, desde Safari, Compartir › «Agregar a pantalla de inicio».'),
+    h('p', { class: 'hint' }, 'El botón «md» de arriba muestra el formato que aceptan los textos.'));
 }
 
 // --- router ------------------------------------------------------------------------

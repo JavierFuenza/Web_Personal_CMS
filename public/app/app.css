@@ -74,7 +74,7 @@ ul.list .btn { flex: none; text-decoration: none; display: flex; align-items: ce
 textarea.in { resize: vertical; }
 textarea.serif { font-family: var(--serif); font-size: 17px; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.seg { display: grid; grid-template-columns: repeat(5, 1fr); border: 2px solid var(--fg); }
+.seg { display: grid; grid-template-columns: repeat(4, 1fr); border: 2px solid var(--fg); }
 .seg button { background: var(--bg); border: none; min-height: 52px; font-size: 13px; padding: 0 2px; }
 .seg button + button { border-left: 2px solid var(--fg); }
 .seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); font-weight: 700; }
@@ -133,3 +133,24 @@ ul.list.sub li:last-child { border-bottom: none; }
 .detalle .in { min-height: 40px; padding: 6px 8px; font-size: 14px; }
 .bar-up { height: 8px; border: 2px solid var(--fg); }
 .bar-up > div { height: 100%; width: 0; background: var(--acc); transition: width .2s; }
+
+/* botón «md» y modal con la tabla de formato */
+.md-btn { flex: none; background: var(--bg); border: 2px solid var(--fg); font-weight: 700; font-size: 13px; min-width: 40px; min-height: 36px; padding: 0 6px; }
+.md-btn:hover, .md-btn:focus-visible { background: var(--fg); color: var(--bg); }
+dialog.modal { width: min(480px, calc(100vw - 24px)); max-height: calc(100dvh - 48px); overflow: auto; border: 2px solid var(--fg); padding: 0; background: var(--bg); color: var(--fg); }
+dialog.modal::backdrop { background: rgba(0, 0, 0, .55); }
+.modal-body { padding: 16px; }
+.modal-body > * + * { margin-top: 12px; }
+.modal-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.modal-top h2 { margin: 0; font-size: 16px; letter-spacing: -.02em; }
+.modal-top .btn { width: 44px; flex: none; font-size: 20px; padding: 0; }
+table.formato { width: 100%; border-collapse: collapse; border: 2px solid var(--fg); font-size: 14px; }
+table.formato th, table.formato td { border-bottom: 1px solid var(--fg); padding: 6px 8px; text-align: left; vertical-align: top; }
+table.formato th { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; border-bottom: 2px solid var(--fg); }
+table.formato td + td, table.formato th + th { border-left: 1px solid var(--fg); }
+table.formato code { font-size: 13px; }
+table.formato mark { background: #FFE600; }
+@media (max-width: 400px) {
+  .top { gap: 6px; padding-inline: 12px; }
+  .top h1 { font-size: 16px; }
+}
