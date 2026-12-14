@@ -5,6 +5,7 @@
 //   /app/api/*            endpoints de la app (src/app_api.py)
 //   /app/api/guestbook    moderacion del libro de visitas (src/guestbook_admin.py)
 //   /app/api/newsletter   estadisticas y avisos (src/newsletter.py)
+//   /app/api/pagina       textos fijos del sitio (perfil, fijado, /ahora, ...)
 //   /upload-url           URL firmada para subir directo a R2 (la usa el panel)
 
 const SITE = 'https://javierfuenzam.com';
@@ -648,6 +649,162 @@ async function formAhora(root) {
   }));
 }
 
+// --- textos de la página -----------------------------------------------------------
+//
+// Los textos fijos del sitio (perfil, fijado, me gusta, enlaces, página /ahora).
+// Cada bloque se guarda por separado en /app/api/pagina/{bloque}. Mientras un
+// bloque no se guarde, el sitio muestra el texto escrito en su HTML, que es el
+// mismo con que se prellena el formulario (PAGINA_ORIGINAL).
+
+const PAGINA_ORIGINAL = {
+  perfil: {
+    nombre: 'Javier Fuenzalida Martínez',
+    alias: '@serchi · Sir. Chi · ingeniero informático',
+    descripcion: 'Me encanta la creatividad y aprender a hacer cosas distintas. Aquí publico lo que escribo, las fotos que revelo y en qué ando, ==sin redes sociales de por medio.==',
+  },
+  fijado: {
+    visible: true,
+    titulo: 'Por qué no estoy en redes sociales.',
+    texto: 'Hice esta página como una forma de alejarme de las redes sociales, que creo le han causado un gran daño a la sociedad moderna. Internet debería ser un espacio libre, donde uno pueda decidir lo que quiere ver y cómo se quiere presentar ante los demás.\n\nLlevo algunos meses sin redes y creo que ha sido una de las grandes decisiones de mi vida. Veremos si en algún minuto siento presión social por volver ==(no creo)==.',
+  },
+  me_gusta: {
+    texto: 'programación, música (escuchar, mezclar y hacer), arte, fotografía, esoterismo, ciencia de datos e IA, cine, computación y todo lo creativo.',
+  },
+  sitios: { items: [] },
+  otras_paginas: { items: [{ texto: 'el código de esta web', url: 'https://github.com/JavierFuenza/Web-Personal' }] },
+  ahora: {
+    bajada: 'En qué estoy en esta etapa de mi vida. Si no nos vemos hace tiempo, esto es lo que te contaría.',
+    secciones: [
+      { titulo: 'TRABAJO', texto: 'En el proyecto **Aguas Transparentes**, entre DUOC y la DGA.' },
+      { titulo: 'LEYENDO', texto: '*Breve historia de la filosofía*, de Humberto Giannini.' },
+      { titulo: 'APRENDIENDO', texto: 'Unas certificaciones de Google.\nDesarrollo de videojuegos.' },
+      { titulo: 'PROYECTOS', texto: '[en curso] Esta página.\n[largo plazo] Armar un servidor en mi casa.\n[idea] Una página para mi proyecto de DJ.\n[idea] Un videojuego y dos proyectos de informática.' },
+      { titulo: 'CUERPO', texto: 'Haciendo ejercicio y tratando de mantenerme dentro de la dieta (cuesta).' },
+    ],
+  },
+};
+
+function bloquePagina(titulo, ayuda, campos, onSave, guardado) {
+  const go = h('button', { type: 'button', class: 'btn dark', style: 'width:100%' }, 'guardar');
+  const estado = h('p', { class: 'hint' }, guardado ? `Guardado el ${fecha(guardado)}.` : 'Todavía con el texto original de la página.');
+  go.addEventListener('click', () => busy(go, 'guardando…', async () => {
+    try {
+      const r = await onSave();
+      estado.textContent = `Guardado el ${fecha(r?.updated_at)}.`;
+      aviso('Guardado. Ya se ve en la página.');
+    } catch (e) { aviso(e, 'err'); }
+  }));
+  return h('section', { class: 'card', style: 'display:flex;flex-direction:column;gap:12px' },
+    h('h2', { class: 'sec', style: 'margin:0' }, titulo),
+    ayuda ? h('p', { class: 'hint' }, ayuda) : null,
+    ...campos, estado, go);
+}
+
+function campoTexto(label, value, { rows = 0, max = 1000, opt = null, onInput } = {}) {
+  const el = rows
+    ? h('textarea', { class: 'in', rows, maxlength: max, value: value || '' })
+    : h('input', { class: 'in', maxlength: max, value: value || '' });
+  el.addEventListener('input', onInput);
+  return { el: field(label, el, { opt }), get: () => el.value };
+}
+
+function interruptor(label, detalle, on, onChange) {
+  let state = !!on;
+  const btn = h('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(state) },
+    h('span', { class: 'knob', 'aria-hidden': 'true' }),
+    h('span', {}, h('strong', {}, label), h('br'), h('small', {}, detalle)));
+  btn.addEventListener('click', () => { state = !state; btn.setAttribute('aria-checked', String(state)); onChange(); });
+  return { el: btn, get: () => state };
+}
+
+// Lista editable de filas (enlaces o secciones de /ahora).
+function listaFilas(inicial, nueva, dibujar, etiquetaAgregar, onChange) {
+  let filas = inicial.map(f => ({ ...f }));
+  const cont = h('div', { style: 'display:flex;flex-direction:column;gap:10px' });
+  const render = () => cont.replaceChildren(...filas.map((f, i) => {
+    const quitar = h('button', { type: 'button', class: 'btn', style: 'width:48px;flex:none', 'aria-label': `quitar fila ${i + 1}`,
+      onclick: () => { filas.splice(i, 1); onChange(); render(); } }, '×');
+    const subir = i > 0 ? h('button', { type: 'button', class: 'btn', style: 'width:48px;flex:none', 'aria-label': `subir fila ${i + 1}`,
+      onclick: () => { [filas[i - 1], filas[i]] = [filas[i], filas[i - 1]]; onChange(); render(); } }, '↑') : null;
+    return h('div', { class: 'row', style: 'align-items:flex-start' },
+      h('div', { class: 'grow', style: 'display:flex;flex-direction:column;gap:6px' }, ...dibujar(f, i, onChange)), subir, quitar);
+  }));
+  const add = h('button', { type: 'button', class: 'btn dashed' }, etiquetaAgregar);
+  add.addEventListener('click', () => { filas.push(nueva()); onChange(); render(); cont.lastElementChild?.querySelector('input, textarea')?.focus(); });
+  render();
+  return { els: [cont, add], get: () => filas };
+}
+
+function inputFila(f, key, attrs, onChange, tag = 'input') {
+  const el = h(tag, { class: 'in', value: f[key] || '', ...attrs });
+  el.addEventListener('input', () => { f[key] = el.value; onChange(); });
+  return el;
+}
+
+const dibujarEnlace = (f, i, onChange) => [
+  inputFila(f, 'texto', { placeholder: 'texto del enlace', 'aria-label': `texto del enlace ${i + 1}`, maxlength: 120 }, onChange),
+  inputFila(f, 'url', { placeholder: 'https://…', 'aria-label': `dirección del enlace ${i + 1}`, type: 'url', inputmode: 'url', autocapitalize: 'none', maxlength: 500 }, onChange),
+];
+
+const dibujarSeccion = (f, i, onChange) => [
+  inputFila(f, 'titulo', { placeholder: 'TÍTULO (ej. LEYENDO)', 'aria-label': `título de la sección ${i + 1}`, maxlength: 60 }, onChange),
+  inputFila(f, 'texto', { rows: 3, placeholder: 'una línea = párrafo; varias líneas = lista', 'aria-label': `texto de la sección ${i + 1}`, maxlength: 2000 }, onChange, 'textarea'),
+];
+
+async function viewPagina() {
+  setTab('pagina');
+  setTop({ title: 'Página', right: h('a', { href: SITE, target: '_blank', rel: 'noopener' }, 'ver ↗') });
+  $view.replaceChildren(h('p', { class: 'hint' }, 'Cargando…'));
+  let datos = {};
+  try { datos = await api('/app/api/pagina'); } catch (e) { aviso(e, 'err'); }
+  const val = k => datos[k] || PAGINA_ORIGINAL[k];
+  const sucios = new Set();
+  const marcar = k => () => sucios.add(k);
+  const guardar = (k, valor) => async () => {
+    const r = await api(`/app/api/pagina/${k}`, { method: 'PUT', body: valor() });
+    datos[k] = r;
+    sucios.delete(k);
+    return r;
+  };
+
+  const perfil = val('perfil');
+  const nombre = campoTexto('nombre', perfil.nombre, { max: 120, onInput: marcar('perfil') });
+  const alias = campoTexto('debajo del nombre', perfil.alias, { max: 160, onInput: marcar('perfil') });
+  const desc = campoTexto('descripción', perfil.descripcion, { rows: 4, onInput: marcar('perfil') });
+
+  const fij = val('fijado');
+  const fijVisible = interruptor('mostrar el fijado', 'El texto que sale arriba de la bitácora en la portada.', fij.visible, marcar('fijado'));
+  const fijTitulo = campoTexto('título', fij.titulo, { max: 200, onInput: marcar('fijado') });
+  const fijTexto = campoTexto('texto', fij.texto, { rows: 7, max: 4000, opt: '(línea en blanco = párrafo nuevo)', onInput: marcar('fijado') });
+
+  const ah = val('ahora');
+  const bajada = campoTexto('bajada', ah.bajada, { rows: 2, max: 500, onInput: marcar('ahora') });
+  const secciones = listaFilas(ah.secciones || [], () => ({ titulo: '', texto: '' }), dibujarSeccion, '+ añadir sección', marcar('ahora'));
+
+  const gusta = campoTexto('me gusta', val('me_gusta').texto, { rows: 3, onInput: marcar('me_gusta') });
+  const sitios = listaFilas(val('sitios').items || [], () => ({ texto: '', url: '' }), dibujarEnlace, '+ añadir sitio', marcar('sitios'));
+  const otras = listaFilas(val('otras_paginas').items || [], () => ({ texto: '', url: '' }), dibujarEnlace, '+ añadir página', marcar('otras_paginas'));
+
+  leaving = () => sucios.size > 0;
+  const fechaDe = k => datos[k]?.updated_at;
+
+  $view.replaceChildren(
+    h('p', { class: 'hint' }, 'Los textos fijos de javierfuenzam.com. Puedes usar **negrita**, *cursiva*, ==resaltado== y [enlaces](https://…).'),
+    bloquePagina('PERFIL', 'La cabecera de la portada.', [nombre.el, alias.el, desc.el],
+      guardar('perfil', () => ({ nombre: nombre.get(), alias: alias.get(), descripcion: desc.get() })), fechaDe('perfil')),
+    bloquePagina('FIJADO', null, [fijVisible.el, fijTitulo.el, fijTexto.el],
+      guardar('fijado', () => ({ visible: fijVisible.get(), titulo: fijTitulo.get(), texto: fijTexto.get() })), fechaDe('fijado')),
+    bloquePagina('PÁGINA /AHORA', 'La página completa. La lista corta de la portada se cambia en publicar › ◷ ahora. Para un sello en proyectos, empieza la línea con [en curso], [largo plazo] o [idea].',
+      [bajada.el, ...secciones.els, h('a', { href: '#publicar/ahora', class: 'hint' }, 'cambiar la lista corta de la portada →')],
+      guardar('ahora', () => ({ bajada: bajada.get(), secciones: secciones.get() })), fechaDe('ahora')),
+    bloquePagina('ME GUSTA', 'La columna lateral de la portada.', [gusta.el],
+      guardar('me_gusta', () => ({ texto: gusta.get() })), fechaDe('me_gusta')),
+    bloquePagina('SITIOS QUE SIGO', 'Sitios personales que recomiendas. Si no hay ninguno, la sección no aparece.', sitios.els,
+      guardar('sitios', () => ({ items: sitios.get() })), fechaDe('sitios')),
+    bloquePagina('MIS OTRAS PÁGINAS', null, otras.els,
+      guardar('otras_paginas', () => ({ items: otras.get() })), fechaDe('otras_paginas')));
+}
+
 // --- libro de visitas ----------------------------------------------------------
 
 async function refreshBadge() {
@@ -778,6 +935,7 @@ async function route() {
   try {
     if (name === 'publicar') await viewPublicar(a || 'fotos', b ? Number(b) : null);
     else if (name === 'visitas') await viewVisitas(a === 'publicadas' ? 'approved' : 'pending');
+    else if (name === 'pagina') await viewPagina();
     else if (name === 'ajustes') viewAjustes();
     else await viewInicio();
   } catch (e) {

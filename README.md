@@ -42,13 +42,16 @@ En `/app/` hay una app instalable para publicar desde el teléfono: fotos (cáma
 o galería, en lote, con álbum, etiquetas, cámara, película y fecha leída del
 EXIF), notas cortas con foto opcional, escritos en Markdown (borrador o
 publicado, con respaldo local mientras escribes) y las líneas de `/ahora`.
-También modera el libro de visitas y muestra las estadísticas del newsletter
+En la pestaña «página» se editan los textos fijos del sitio: perfil, fijado,
+página `/ahora` completa, «me gusta», sitios que sigo y mis otras páginas
+(`GET /app/api/pagina`, `PUT /app/api/pagina/{bloque}`; el sitio los lee de
+`GET /api/site` en la API pública). También modera el libro de visitas y muestra las estadísticas del newsletter
 cuando esos módulos están desplegados.
 
 - Frontend: `public/app/` (HTML, CSS y JS sin build; `sw.js` cachea solo el
   cascarón, nunca los datos).
-- API: `src/app_api.py` (rutas `/app/api/*`) y `src/app_db.py` (tablas `note`
-  y `ahora_snapshot`). Las fotos se suben con la misma URL firmada del panel
+- API: `src/app_api.py` (rutas `/app/api/*`) y `src/app_db.py` (tablas `note`,
+  `ahora_snapshot` y `site_text`). Las fotos se suben con la misma URL firmada del panel
   (`POST /upload-url`, PUT directo a R2).
 - Autenticación: la de **Cloudflare Access** del panel. La app está en el mismo
   host, así que no hay tokens propios. Además, cada ruta de `/app/api` exige la
@@ -58,7 +61,8 @@ cuando esos módulos están desplegados.
 
 Puesta en marcha:
 
-1. Desplegar y abrir `GET /init` una vez (crea `note` y `ahora_snapshot`).
+1. Desplegar y abrir `GET /init` una vez (crea `note`, `ahora_snapshot` y
+   `site_text`; esta última también se crea sola al guardar por primera vez).
 2. La política de Access debe cubrir todo el host del CMS (incluido `/app/`).
    Para que Access no se pueda saltar, `wrangler.toml` apaga la URL
    `*.workers.dev` y las URLs de vista previa por rama (`workers_dev = false`,
