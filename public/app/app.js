@@ -218,10 +218,10 @@ const FORMATO_ESCRITO = [
   ['## Subtítulo', () => h('strong', { style: 'font-size:17px' }, 'Subtítulo')],
   ['- uno\n- dos', () => h('ul', { style: 'margin:0;padding-left:18px' }, h('li', {}, 'uno'), h('li', {}, 'dos'))],
   ['1. uno\n2. dos', () => h('ol', { style: 'margin:0;padding-left:18px' }, h('li', {}, 'uno'), h('li', {}, 'dos'))],
-  ['> una cita', () => h('blockquote', { style: 'margin:0;padding-left:8px;border-left:4px solid #000' }, 'una cita')],
-  ['---', () => h('hr', { style: 'border:none;border-top:2px solid #000;margin:8px 0' })],
+  ['> una cita', () => h('blockquote', { style: 'margin:0;padding-left:8px;border-left:4px solid var(--fg)' }, 'una cita')],
+  ['---', () => h('hr', { style: 'border:none;border-top:2px solid var(--fg);margin:8px 0' })],
   ['![texto](https://…)', () => h('span', {}, 'una imagen (botón ▣)')],
-  ['línea en blanco', () => h('span', {}, 'párrafo nuevo')],
+  ['cada línea', () => h('span', {}, 'un párrafo')],
 ];
 
 function tablaFormato(escrito = false) {
@@ -695,7 +695,7 @@ async function formEscrito(root, id) {
     tool('B', 'negrita', 'b', 'font-weight:700'), tool('I', 'cursiva', 'i', 'font-style:italic'),
     tool('S', 'tachado', 's', 'text-decoration:line-through'),
     tool('§', 'subtítulo', 'h'), tool('↗', 'enlace', 'a'),
-    h('label', { for: 'f-esc-foto', 'aria-label': 'insertar foto', style: 'flex:1;display:flex;align-items:center;justify-content:center;border-left:2px solid #000;cursor:pointer;min-height:44px' }, '▣'));
+    h('label', { for: 'f-esc-foto', 'aria-label': 'insertar foto', style: 'flex:1;display:flex;align-items:center;justify-content:center;border-left:2px solid var(--fg);cursor:pointer;min-height:44px' }, '▣'));
   fotoIn.addEventListener('change', async () => {
     const file = fotoIn.files[0];
     fotoIn.value = '';
@@ -829,8 +829,8 @@ async function viewEditar(id) {
   const marca = () => { dirty = true; };
   const esVideo = e.type === 'video';
   const media = !e.url ? null : esVideo
-    ? h('video', { src: e.url, controls: true, preload: 'metadata', playsinline: true, style: 'width:100%;border:2px solid #000;display:block' })
-    : h('img', { src: e.url, alt: e.title || 'foto', style: 'width:100%;border:2px solid #000;display:block' });
+    ? h('video', { src: e.url, controls: true, preload: 'metadata', playsinline: true, style: 'width:100%;border:2px solid var(--fg);display:block' })
+    : h('img', { src: e.url, alt: e.title || 'foto', style: 'width:100%;border:2px solid var(--fg);display:block' });
   const titulo = h('input', { class: 'in', value: e.title || '', maxlength: 200 });
   const desc = h('textarea', { class: 'in', rows: 3, value: e.description || '', maxlength: 4000 });
   const album = await albumInput(e.album_name);
@@ -933,7 +933,7 @@ async function formVideo(root) {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = file ? URL.createObjectURL(file) : null;
     preview.replaceChildren(file ? h('div', { class: 'thumb' },
-      h('video', { src: previewUrl, controls: true, playsinline: true, preload: 'metadata', style: 'width:100%;border:2px solid #000;display:block' }),
+      h('video', { src: previewUrl, controls: true, playsinline: true, preload: 'metadata', style: 'width:100%;border:2px solid var(--fg);display:block' }),
       h('button', { type: 'button', class: 'x', 'aria-label': 'quitar video', onclick: () => { file = null; preview.replaceChildren(); } }, '×'),
       h('div', { class: 'meta', style: 'font-size:13px' }, `${file.name} · ${(file.size / 1048576).toFixed(1)} MB`)) : '');
     if (file && !fechaIn.value && file.lastModified) fechaIn.value = new Date(file.lastModified).toISOString().slice(0, 10);
@@ -1242,8 +1242,47 @@ function viewAjustes() {
     h('a', { class: 'btn', href: SITE, target: '_blank', rel: 'noopener', style: 'text-decoration:none;display:flex;align-items:center' }, 'ver la página ↗'),
     h('a', { class: 'btn', href: '/cdn-cgi/access/logout', style: 'text-decoration:none;display:flex;align-items:center' }, 'cerrar sesión'),
     h('p', { class: 'hint' }, 'Para instalar la app: en Android, menú ⋮ › «Instalar app»; en iPhone, desde Safari, Compartir › «Agregar a pantalla de inicio».'),
-    h('p', { class: 'hint' }, 'El botón «md» de arriba muestra el formato que aceptan los textos.'));
+    h('p', { class: 'hint' }, 'El botón «md» de arriba muestra el formato que aceptan los textos.'),
+    h('h2', { class: 'sec' }, 'MODO'),
+    (() => {
+      const actual = temaGuardado();
+      const seg = h('div', { class: 'seg', style: 'grid-template-columns:repeat(3,1fr)', role: 'group', 'aria-label': 'modo claro u oscuro' });
+      const opciones = [['auto', 'automático'], ['claro', 'claro'], ['oscuro', 'oscuro']];
+      const pintar = sel => seg.replaceChildren(...opciones.map(([k, label]) => h('button', {
+        type: 'button', 'aria-pressed': String(k === sel),
+        onclick: () => { aplicarTema(k); pintar(k); },
+      }, label)));
+      pintar(actual);
+      return seg;
+    })(),
+    h('p', { class: 'hint' }, 'Automático sigue el modo del teléfono.'));
 }
+
+// --- modo claro / oscuro --------------------------------------------------------
+// 'auto' sigue al sistema; 'claro' u 'oscuro' lo fijan (localStorage 'app:tema').
+// El <script> del <head> lo aplica antes de pintar; aquí se cambia desde Ajustes.
+
+function temaGuardado() {
+  try { return localStorage.getItem('app:tema') || 'auto'; } catch { return 'auto'; }
+}
+
+function aplicarTema(tema) {
+  try {
+    if (tema === 'auto') localStorage.removeItem('app:tema');
+    else localStorage.setItem('app:tema', tema);
+  } catch {}
+  if (tema === 'auto') delete document.documentElement.dataset.tema;
+  else document.documentElement.dataset.tema = tema;
+  colorBarra();
+}
+
+// Color de la barra del sistema (theme-color) igual al fondo que se ve.
+function colorBarra() {
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#FFFFFF';
+}
+if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', colorBarra);
+colorBarra();
 
 // --- router ------------------------------------------------------------------------
 
