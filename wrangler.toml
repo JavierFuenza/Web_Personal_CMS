@@ -38,3 +38,6 @@ directory = "public"
 [vars]
 R2_ACCOUNT_ID = "f4d45bb160f96ca211298a8658c8cf08"
 R2_BUCKET = "cms-media"
+# URL publica del bucket (la misma que usa la API). La app la usa para
+# previsualizar fotos ya subidas e insertar imagenes en escritos.
+R2_PUBLIC_BASE = "https://media.javierfuenzam.com"

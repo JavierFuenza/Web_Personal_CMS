@@ -1,0 +1,371 @@
+"""API JSON de la app movil para publicar (PWA servida en /app/).
+
+Vive en el mismo Worker que el panel, asi que queda detras de la misma
+aplicacion de Cloudflare Access: el navegador manda la cookie de Access y no
+hace falta ningun token propio. Como defensa extra, cada ruta exige la cabecera
+`Cf-Access-Jwt-Assertion` que Access agrega a las peticiones autenticadas, para
+que un despliegue sin Access configurado no quede abierto por accidente
+(en desarrollo local se puede saltar con la variable APP_DEV = "1").
+
+Rutas (todas bajo /app/api):
+  GET    /me                      quien esta conectado (para comprobar sesion)
+  GET    /feed?status=&limit=&offset=   entries + notas, por fecha
+  GET    /albums
+  POST   /photos                  crea un lote de fotos ya subidas a R2
+  POST   /posts                   escrito nuevo (borrador o publicado)
+  GET    /posts/{id}
+  PUT    /posts/{id}
+  POST   /notes                   nota corta
+  GET    /notes/{id}
+  PUT    /notes/{id}
+  DELETE /notes/{id}
+  GET    /ahora
+  PUT    /ahora
+
+La subida de archivos reutiliza POST /upload-url (URL firmada para PUT directo
+a R2), la misma que usa el formulario del panel.
+"""
+
+import re
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+
+import app_db
+import db
+import uploads
+
+MAX_NOTE = 500
+MAX_AHORA_LINES = 12
+MAX_AHORA_LINE = 200
+
+
+def require_access(request: Request):
+    env = request.scope["env"]
+    if getattr(env, "APP_DEV", None) == "1":
+        return "dev"
+    if not request.headers.get("cf-access-jwt-assertion"):
+        raise HTTPException(status_code=401, detail="Falta la sesion de Cloudflare Access")
+    return request.headers.get("cf-access-authenticated-user-email") or ""
+
+
+router = APIRouter(prefix="/app/api", dependencies=[Depends(require_access)])
+
+
+# --- helpers ----------------------------------------------------------------
+
+_SLUG_RE = re.compile(r"[^a-z0-9]+")
+_ACCENTS = str.maketrans("áéíóúüñÁÉÍÓÚÜÑ", "aeiouunAEIOUUN")
+
+
+def slugify(text):
+    text = (text or "").translate(_ACCENTS).strip().lower()
+    return _SLUG_RE.sub("-", text).strip("-")
+
+
+async def unique_slug(env, base, own_id=None):
+    base = base or "entrada"
+    slug, n = base, 2
+    while await db.slug_exists(env, slug):
+        if own_id is not None:
+            row = await env.cms.prepare("SELECT id FROM entry WHERE slug = ?").bind(slug).first()
+            if row is not None and db._to_dict(row)["id"] == own_id:
+                return slug
+        slug = f"{base}-{n}"
+        n += 1
+    return slug
+
+
+def clean_str(value, max_len=None):
+    if value is None:
+        return None
+    value = str(value).strip()
+    if max_len:
+        value = value[:max_len]
+    return value or None
+
+
+def clean_tags(value):
+    if isinstance(value, str):
+        value = value.split(",")
+    out, seen = [], set()
+    for t in value or []:
+        t = str(t).strip().lower()
+        if t and t not in seen:
+            seen.add(t)
+            out.append(t)
+    return out
+
+
+def int_or_none(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def media_url(env, key):
+    base = getattr(env, "R2_PUBLIC_BASE", None)
+    if not key or not base:
+        return None
+    return f"{base}/{key}"
+
+
+async def body_json(request):
+    try:
+        data = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="JSON invalido")
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="JSON invalido")
+    return data
+
+
+async def notify(env, kind, ids, intro=None):
+    """Avisa a los suscriptores via el modulo de newsletter, si esta desplegado.
+
+    Devuelve True si se encolo el aviso, False si el modulo no existe todavia o
+    fallo (la publicacion no se deshace por eso).
+    """
+    try:
+        import newsletter
+    except ImportError:
+        return False
+    try:
+        await newsletter.notify_entry(env, kind, ids if len(ids) > 1 else ids[0], intro=intro)
+        return True
+    except Exception:
+        return False
+
+
+# --- sesion / listados -------------------------------------------------------
+
+@router.get("/me")
+async def me(request: Request, user: str = Depends(require_access)):
+    env = request.scope["env"]
+    return {"email": user, "media_base": getattr(env, "R2_PUBLIC_BASE", None)}
+
+
+@router.get("/feed")
+async def feed(request: Request, status: str = "published", limit: int = 20, offset: int = 0):
+    if status not in ("draft", "published"):
+        raise HTTPException(status_code=400, detail="status invalido")
+    env = request.scope["env"]
+    rows = await app_db.feed(env, status, max(1, min(limit, 100)), max(0, offset))
+    return {"items": rows}
+
+
+@router.get("/albums")
+async def albums(request: Request):
+    return {"items": await app_db.albums(request.scope["env"])}
+
+
+# --- fotos ------------------------------------------------------------------
+
+@router.post("/photos")
+async def create_photos(request: Request):
+    """Crea una entry por foto. Los archivos ya estan en R2 (PUT directo)."""
+    env = request.scope["env"]
+    data = await body_json(request)
+    files = data.get("files") or []
+    if not files or len(files) > 100:
+        raise HTTPException(status_code=400, detail="Faltan fotos")
+
+    film = clean_str(data.get("film_stock"), 120)
+    shared = {
+        "type":         "photo",
+        "description":  clean_str(data.get("text"), 4000),
+        "body":         None,
+        "taken_at":     clean_str(data.get("taken_at"), 30),
+        "is_analog":    1 if (data.get("is_analog") or film) else 0,
+        "camera_model": clean_str(data.get("camera_model"), 120),
+        "film_stock":   film,
+        "album":        clean_str(data.get("album"), 120),
+        "duration":     None,
+    }
+    tags = clean_tags(data.get("tags"))
+    status = "draft" if data.get("status") == "draft" else "published"
+
+    ids = []
+    for f in files:
+        key = clean_str(f.get("key"), 300)
+        if not key:
+            raise HTTPException(status_code=400, detail="Foto sin key")
+        title = clean_str(f.get("title"), 200)
+        name = (f.get("name") or "").rsplit(".", 1)[0]
+        slug = await unique_slug(env, slugify(title) or slugify(name) or "foto")
+        try:
+            entry_id = await db.create_entry(env, {
+                **shared,
+                "title":     title,
+                "slug":      slug,
+                "tags":      tags,
+                "file_path": key,
+                "file_size": int_or_none(f.get("size")),
+                "width":     int_or_none(f.get("width")),
+                "height":    int_or_none(f.get("height")),
+            })
+        except Exception:
+            try:
+                await uploads.delete_file(env, key)
+            except Exception:
+                pass
+            raise HTTPException(status_code=500, detail=f"No se pudo guardar {title or name}")
+        if status == "published":
+            await app_db.set_entry_status(env, entry_id, "published")
+        ids.append(entry_id)
+
+    notified = False
+    if status == "published" and data.get("notify"):
+        notified = await notify(env, "photo", ids)
+    return {"ids": ids, "status": status, "notified": notified}
+
+
+# --- escritos ---------------------------------------------------------------
+
+def _post_payload(data):
+    title = clean_str(data.get("title"), 200)
+    body = data.get("body") or ""
+    if not title:
+        raise HTTPException(status_code=400, detail="El escrito necesita titulo")
+    status = "published" if data.get("status") == "published" else "draft"
+    return title, body, clean_tags(data.get("tags")), status
+
+
+@router.post("/posts")
+async def create_post(request: Request):
+    env = request.scope["env"]
+    data = await body_json(request)
+    title, body, tags, status = _post_payload(data)
+    slug = await unique_slug(env, slugify(title))
+    entry_id = await db.create_entry(env, {
+        "type": "post", "title": title, "description": None, "body": body,
+        "slug": slug, "tags": tags, "file_path": None, "file_size": None,
+        "width": None, "height": None, "taken_at": None, "is_analog": 0,
+        "camera_model": None, "film_stock": None, "album": None, "duration": None,
+    })
+    if status == "published":
+        await app_db.set_entry_status(env, entry_id, "published")
+    notified = False
+    if status == "published" and data.get("notify"):
+        notified = await notify(env, "post", [entry_id])
+    return {"id": entry_id, "slug": slug, "status": status, "notified": notified}
+
+
+@router.get("/posts/{entry_id}")
+async def get_post(request: Request, entry_id: int):
+    env = request.scope["env"]
+    post = await app_db.get_post(env, entry_id)
+    if not post:
+        raise HTTPException(status_code=404, detail="No existe")
+    tags = await db.get_entry_tags(env, entry_id)
+    post["tags"] = [t["tag_name"] for t in tags]
+    return post
+
+
+@router.put("/posts/{entry_id}")
+async def update_post(request: Request, entry_id: int):
+    env = request.scope["env"]
+    data = await body_json(request)
+    title, body, tags, status = _post_payload(data)
+    entry, _ = await db.get_detail(env, entry_id)
+    if not entry or entry["type"] != "post":
+        raise HTTPException(status_code=404, detail="No existe")
+    was_published = entry["status"] == "published"
+    # El slug solo cambia mientras es borrador: uno publicado ya tiene enlaces.
+    slug = entry["slug"] if was_published and entry["slug"] else \
+        await unique_slug(env, slugify(title), own_id=entry_id)
+    await db.update_entry(env, entry_id, {
+        **entry,
+        "title": title, "body": body, "slug": slug, "tags": tags,
+        "album": entry.get("album_name"),
+    })
+    await app_db.set_entry_status(env, entry_id, status)
+    notified = False
+    if status == "published" and not was_published and data.get("notify"):
+        notified = await notify(env, "post", [entry_id])
+    return {"id": entry_id, "slug": slug, "status": status, "notified": notified}
+
+
+# --- notas ------------------------------------------------------------------
+
+def _note_payload(data):
+    body = clean_str(data.get("body"))
+    if not body:
+        raise HTTPException(status_code=400, detail="La nota esta vacia")
+    if len(body) > MAX_NOTE:
+        raise HTTPException(status_code=400, detail=f"Maximo {MAX_NOTE} caracteres")
+    f = data.get("file") or {}
+    status = "draft" if data.get("status") == "draft" else "published"
+    return (body, clean_str(f.get("key"), 300), int_or_none(f.get("width")),
+            int_or_none(f.get("height")), status)
+
+
+@router.post("/notes")
+async def create_note(request: Request):
+    env = request.scope["env"]
+    data = await body_json(request)
+    body, key, w, h, status = _note_payload(data)
+    note_id = await app_db.create_note(env, body, key, w, h, status)
+    notified = False
+    if status == "published" and data.get("notify"):
+        notified = await notify(env, "note", [note_id])
+    return {"id": note_id, "status": status, "notified": notified}
+
+
+@router.get("/notes/{note_id}")
+async def get_note(request: Request, note_id: int):
+    env = request.scope["env"]
+    note = await app_db.get_note(env, note_id)
+    if not note:
+        raise HTTPException(status_code=404, detail="No existe")
+    note["url"] = media_url(env, note.get("file_path"))
+    return note
+
+
+@router.put("/notes/{note_id}")
+async def update_note(request: Request, note_id: int):
+    env = request.scope["env"]
+    data = await body_json(request)
+    current = await app_db.get_note(env, note_id)
+    if not current:
+        raise HTTPException(status_code=404, detail="No existe")
+    body, key, w, h, status = _note_payload(data)
+    if current.get("file_path") and current["file_path"] != key:
+        try:
+            await uploads.delete_file(env, current["file_path"])
+        except Exception:
+            pass
+    await app_db.update_note(env, note_id, body, key, w, h, status)
+    return {"id": note_id, "status": status}
+
+
+@router.delete("/notes/{note_id}")
+async def delete_note(request: Request, note_id: int):
+    env = request.scope["env"]
+    current = await app_db.get_note(env, note_id)
+    if not current:
+        raise HTTPException(status_code=404, detail="No existe")
+    if current.get("file_path"):
+        try:
+            await uploads.delete_file(env, current["file_path"])
+        except Exception:
+            pass
+    await app_db.delete_note(env, note_id)
+    return {"ok": True}
+
+
+# --- ahora ------------------------------------------------------------------
+
+@router.get("/ahora")
+async def get_ahora(request: Request):
+    return await app_db.get_ahora(request.scope["env"])
+
+
+@router.put("/ahora")
+async def put_ahora(request: Request):
+    data = await body_json(request)
+    lines = [clean_str(l, MAX_AHORA_LINE) for l in (data.get("lines") or [])]
+    lines = [l for l in lines if l][:MAX_AHORA_LINES]
+    if not lines:
+        raise HTTPException(status_code=400, detail="Escribe al menos una linea")
+    return await app_db.set_ahora(request.scope["env"], lines)
