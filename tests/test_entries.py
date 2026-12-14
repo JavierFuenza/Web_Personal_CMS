@@ -119,3 +119,8 @@ def test_entry_routes_require_access(anon):
     assert anon.get("/app/api/entries/1").status_code == 401
     assert anon.post("/app/api/entries/bulk", json={}).status_code == 401
     assert anon.post("/app/api/videos", json={}).status_code == 401
+
+
+def test_newsletter_plain_text_drops_format_marks():
+    import newsletter
+    assert newsletter.plain("Hoy **leí** ~~poco~~ ==mucho== y _más_.") == "Hoy leí poco mucho y más."

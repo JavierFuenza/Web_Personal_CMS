@@ -204,6 +204,9 @@ function chipsInput(initial = []) {
   return { el: h('div', { class: 'field' }, h('span', { class: 'lbl' }, 'etiquetas'), chips, input), get: () => { add(); return tags; } };
 }
 
+// Recordatorio del formato que acepta el sitio en notas, fotos y la pestaña «página».
+const AYUDA_FORMATO = '**negrita**, *cursiva*, ~~tachado~~, ==resaltado== y [enlace](https://…)';
+
 function avisoSwitch(on) {
   let state = on;
   const btn = h('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(state) },
@@ -477,6 +480,7 @@ async function formFotos(root) {
     h('div', { style: 'display:flex;flex-direction:column;gap:6px' }, h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px' }, count, verDetalles), grid),
     h('div', { class: 'field' }, h('label', { for: 'f-album' }, 'álbum'), album, albumNuevo),
     field('texto', texto, { opt: '(opcional)' }),
+    h('p', { class: 'hint', style: 'margin-top:-12px' }, `Acepta ${AYUDA_FORMATO}.`),
     tags.el,
     h('div', { class: 'two' }, field('cámara', camara), field('película', pelicula)),
     analoga.el,
@@ -573,6 +577,7 @@ async function formNota(root, id) {
 
   root.replaceChildren(
     field('nota', txt),
+    h('p', { class: 'hint', style: 'margin-top:-12px' }, `Acepta ${AYUDA_FORMATO}.`),
     h('div', { style: 'display:flex;justify-content:space-between;align-items:center;font-size:14px;margin-top:-8px' },
       h('label', { for: 'f-nota-foto', class: 'btn', style: 'display:inline-flex;align-items:center' }, '+ adjuntar foto'), fileIn, counter),
     preview,
@@ -614,7 +619,8 @@ function mdTool(ta, kind) {
   const sel = ta.value.slice(s, e);
   let ins, caret;
   if (kind === 'b') { ins = `**${sel || 'negrita'}**`; caret = sel ? null : [s + 2, s + 9]; }
-  else if (kind === 'i') { ins = `_${sel || 'cursiva'}_`; caret = sel ? null : [s + 1, s + 8]; }
+  else if (kind === 'i') { ins = `*${sel || 'cursiva'}*`; caret = sel ? null : [s + 1, s + 8]; }
+  else if (kind === 's') { ins = `~~${sel || 'tachado'}~~`; caret = sel ? null : [s + 2, s + 9]; }
   else if (kind === 'h') { const nl = s > 0 && ta.value[s - 1] !== '\n' ? '\n\n' : ''; ins = `${nl}## ${sel || 'Subtítulo'}\n`; caret = sel ? null : [s + nl.length + 3, s + nl.length + 12]; }
   else if (kind === 'a') {
     const url = prompt('Dirección del enlace', 'https://');
@@ -645,6 +651,7 @@ async function formEscrito(root, id) {
   const tool = (label, aria, kind, style = '') => h('button', { type: 'button', 'aria-label': aria, style, onclick: () => mdTool(ta, kind) }, label);
   const toolbar = h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'Formato' },
     tool('B', 'negrita', 'b', 'font-weight:700'), tool('I', 'cursiva', 'i', 'font-style:italic'),
+    tool('S', 'tachado', 's', 'text-decoration:line-through'),
     tool('§', 'subtítulo', 'h'), tool('↗', 'enlace', 'a'),
     h('label', { for: 'f-esc-foto', 'aria-label': 'insertar foto', style: 'flex:1;display:flex;align-items:center;justify-content:center;border-left:2px solid #000;cursor:pointer;min-height:44px' }, '▣'));
   fotoIn.addEventListener('change', async () => {
@@ -835,6 +842,7 @@ async function viewEditar(id) {
       : h('p', { class: 'hint' }, 'Borrador: todavía no sale en la página.'),
     field('título', titulo),
     field('descripción', desc, { opt: '(opcional)' }),
+    h('p', { class: 'hint', style: 'margin-top:-12px' }, `Acepta ${AYUDA_FORMATO}.`),
     album.el,
     tags.el,
     h('div', { class: 'two' }, field('cámara', camara), field('película', pelicula)),
@@ -920,6 +928,7 @@ async function formVideo(root) {
 
   root.replaceChildren(elegir, fileIn, preview, bar,
     field('título', titulo), field('descripción', desc, { opt: '(opcional)' }),
+    h('p', { class: 'hint', style: 'margin-top:-12px' }, `Acepta ${AYUDA_FORMATO}.`),
     album.el, tags.el, field('cuándo lo grabaste', fechaIn),
     h('div', { class: 'footer' }, sw.el, borrador, go));
   leaving = () => !!file;
@@ -1089,7 +1098,7 @@ async function viewPagina() {
   const fechaDe = k => datos[k]?.updated_at;
 
   $view.replaceChildren(
-    h('p', { class: 'hint' }, 'Los textos fijos de javierfuenzam.com. Puedes usar **negrita**, *cursiva*, ==resaltado== y [enlaces](https://…).'),
+    h('p', { class: 'hint' }, `Los textos fijos de javierfuenzam.com. Aceptan ${AYUDA_FORMATO}.`),
     bloquePagina('PERFIL', 'La cabecera de la portada.', [nombre.el, alias.el, desc.el],
       guardar('perfil', () => ({ nombre: nombre.get(), alias: alias.get(), descripcion: desc.get() })), fechaDe('perfil')),
     bloquePagina('FIJADO', null, [fijVisible.el, fijTitulo.el, fijTexto.el],
