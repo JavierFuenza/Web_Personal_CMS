@@ -1,7 +1,7 @@
 // Service worker de la app. Guarda el "cascaron" (HTML, CSS, JS, iconos) para
 // que abra al instante y sin red; los datos (/app/api, /upload-url) siempre van
 // a la red, nunca se cachean. Sube CACHE al cambiar cualquier archivo del cascaron.
-const CACHE = 'publicar-v4';
+const CACHE = 'publicar-v5';
 const SHELL = [
   '/app/',
   '/app/app.css',
