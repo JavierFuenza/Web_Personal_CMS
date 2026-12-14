@@ -242,7 +242,7 @@ function abrirFormato() {
       h('button', { type: 'button', class: 'btn', 'aria-label': 'cerrar', onclick: cerrar }, '×')),
     h('p', { class: 'hint' }, 'Notas, descripciones de fotos y videos, y la pestaña «página» aceptan las primeras seis filas. Los escritos aceptan todas.'),
     tablaFormato(true),
-    h('p', { class: 'hint' }, 'Sin formato (texto tal cual): títulos, álbumes, etiquetas, la lista corta de «ahora» y las respuestas del libro de visitas.')));
+    h('p', { class: 'hint' }, 'Sin formato (texto tal cual): títulos, álbumes, etiquetas y las respuestas del libro de visitas.')));
   if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
 }
 document.getElementById('btn-md').addEventListener('click', abrirFormato);
@@ -421,10 +421,12 @@ async function viewInicio() {
 
 // --- publicar --------------------------------------------------------------------
 
-const TIPOS = [['fotos', '▣ fotos'], ['video', '▶ video'], ['nota', '— nota'], ['escrito', '§ escrito'], ['ahora', '◷ ahora']];
+const TIPOS = [['fotos', '▣ fotos'], ['video', '▶ video'], ['nota', '— nota'], ['escrito', '§ escrito']];
 const AVISO_DEFECTO = { fotos: true, video: true, nota: false, escrito: true };
 
 async function viewPublicar(tipo = 'fotos', id = null) {
+  // /ahora se edita entero en la pestaña «página» (la portada toma de ahí su lista).
+  if (tipo === 'ahora') { location.hash = '#pagina'; return; }
   setTab('publicar');
   setTop({
     title: id ? 'Editar' : 'Publicar',
@@ -437,7 +439,7 @@ async function viewPublicar(tipo = 'fotos', id = null) {
     }, label)));
   const body = h('div', { style: 'display:flex;flex-direction:column;gap:18px' });
   $view.replaceChildren(seg, body);
-  const forms = { fotos: formFotos, video: formVideo, nota: formNota, escrito: formEscrito, ahora: formAhora };
+  const forms = { fotos: formFotos, video: formVideo, nota: formNota, escrito: formEscrito };
   await (forms[tipo] || formFotos)(body, id);
 }
 
@@ -795,34 +797,6 @@ async function formEscrito(root, id) {
   go.addEventListener('click', () => guardar('published', go));
 }
 
-async function formAhora(root) {
-  const list = h('div', { style: 'display:flex;flex-direction:column;gap:10px' });
-  const add = h('button', { type: 'button', class: 'btn dashed' }, '+ añadir línea');
-  const go = h('button', { type: 'button', class: 'go' }, 'actualizar /ahora →');
-  const info = h('p', { class: 'hint' }, 'Lo que estás haciendo estos días. Sale en la portada y en /ahora; la fecha se actualiza sola.');
-  let lines = [];
-  const render = () => list.replaceChildren(...lines.map((l, i) => {
-    const input = h('input', { class: 'in grow', value: l, 'aria-label': `línea ${i + 1}`, maxlength: 200 });
-    input.addEventListener('input', () => { lines[i] = input.value; });
-    return h('div', { class: 'row' }, input,
-      h('button', { type: 'button', class: 'btn', style: 'width:48px;flex:none', 'aria-label': `quitar línea ${i + 1}`, onclick: () => { lines.splice(i, 1); render(); } }, '×'));
-  }));
-  add.addEventListener('click', () => { lines.push(''); render(); list.lastElementChild?.querySelector('input')?.focus(); });
-  root.replaceChildren(info, list, add, h('div', { class: 'footer' }, go));
-  try {
-    const a = await api('/app/api/ahora');
-    lines = a.lines.length ? a.lines : [''];
-    if (a.updated_at) info.append(` Última vez: ${fecha(a.updated_at)}.`);
-  } catch (e) { lines = ['']; aviso(e, 'err'); }
-  render();
-  go.addEventListener('click', () => busy(go, 'guardando…', async () => {
-    try {
-      await api('/app/api/ahora', { method: 'PUT', body: { lines: lines.map(l => l.trim()).filter(Boolean) } });
-      avisoTrasNavegar('/ahora actualizado.');
-      location.hash = '#inicio';
-    } catch (e) { aviso(e, 'err'); }
-  }));
-}
 
 // --- álbum con sugerencias -----------------------------------------------------
 
@@ -1141,8 +1115,8 @@ async function viewPagina() {
       guardar('perfil', () => ({ nombre: nombre.get(), alias: alias.get(), descripcion: desc.get() })), fechaDe('perfil')),
     bloquePagina('FIJADO', null, [fijVisible.el, fijTitulo.el, fijTexto.el],
       guardar('fijado', () => ({ visible: fijVisible.get(), titulo: fijTitulo.get(), texto: fijTexto.get() })), fechaDe('fijado')),
-    bloquePagina('PÁGINA /AHORA', 'La página completa. La lista corta de la portada se cambia en publicar › ◷ ahora. Para un sello en proyectos, empieza la línea con [en curso], [largo plazo] o [idea].',
-      [bajada.el, ...secciones.els, h('a', { href: '#publicar/ahora', class: 'hint' }, 'cambiar la lista corta de la portada →')],
+    bloquePagina('PÁGINA /AHORA', 'Lo que estás haciendo. Sale completo en /ahora, y la portada muestra la primera línea de cada sección. Para un sello en proyectos, empieza la línea con [en curso], [largo plazo] o [idea].',
+      [bajada.el, ...secciones.els],
       guardar('ahora', () => ({ bajada: bajada.get(), secciones: secciones.get() })), fechaDe('ahora')),
     bloquePagina('ME GUSTA', 'La columna lateral de la portada.', [gusta.el],
       guardar('me_gusta', () => ({ texto: gusta.get() })), fechaDe('me_gusta')),

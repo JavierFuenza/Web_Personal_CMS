@@ -74,7 +74,7 @@ ul.list .btn { flex: none; text-decoration: none; display: flex; align-items: ce
 textarea.in { resize: vertical; }
 textarea.serif { font-family: var(--serif); font-size: 17px; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.seg { display: grid; grid-template-columns: repeat(5, 1fr); border: 2px solid var(--fg); }
+.seg { display: grid; grid-template-columns: repeat(4, 1fr); border: 2px solid var(--fg); }
 .seg button { background: var(--bg); border: none; min-height: 52px; font-size: 13px; padding: 0 2px; }
 .seg button + button { border-left: 2px solid var(--fg); }
 .seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); font-weight: 700; }

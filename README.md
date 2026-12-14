@@ -43,11 +43,11 @@ todo lo del panel completo: fotos (cámara o galería, en lote, con álbum,
 etiquetas, cámara, película, analógica y fecha leída del EXIF; descripción y
 etiquetas propias por foto), videos, notas cortas con foto opcional, escritos en
 Markdown (borrador o publicado, con respaldo local mientras escribes y dirección
-opcional) y las líneas de `/ahora`. Cualquier publicación se edita con todos sus
+opcional). Cualquier publicación se edita con todos sus
 campos o se borra (con su archivo en R2), y en el inicio se pueden seleccionar
 varias para publicarlas, pasarlas a borrador o borrarlas de una vez.
 En la pestaña «página» se editan los textos fijos del sitio: perfil, fijado,
-página `/ahora` completa, «me gusta», sitios que sigo y mis otras páginas
+página `/ahora` completa (la portada toma de ahí su lista corta), «me gusta», sitios que sigo y mis otras páginas
 (`GET /app/api/pagina`, `PUT /app/api/pagina/{bloque}`; el sitio los lee de
 `GET /api/site` en la API pública). También modera el libro de visitas y muestra las estadísticas del newsletter
 cuando esos módulos están desplegados.
