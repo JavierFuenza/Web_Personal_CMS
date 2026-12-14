@@ -49,3 +49,11 @@ def test_permanent_bounce_is_an_error(env, monkeypatch):
     with pytest.raises(mailer.SendError) as e:
         send(env)
     assert e.value.code == "E_DELIVERY_FAILED"
+
+
+def test_accepts_cms_secret_name(env):
+    env.EMAIL_API_TOKEN = ""
+    env.EMAI_API_TOKEN = "token-del-cms"
+    assert mailer.api_token(env) == "token-del-cms" and mailer.configured(env)
+    send(env)
+    assert len(env.EMAIL.sent) == 1

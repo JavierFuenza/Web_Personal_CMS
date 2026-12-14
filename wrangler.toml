@@ -67,6 +67,7 @@ GUESTBOOK_URL = "https://javierfuenzam.com/visitas.html"
 # para cualquier suscriptor hace falta Workers Paid.
 # Secret obligatorio para mandar correo:
 #   npx wrangler secret put EMAIL_API_TOKEN --name web-personal-cms
+# (en este Worker quedo guardado como EMAI_API_TOKEN; mailer.py acepta ambos)
 
 # Cada 5 minutos manda el siguiente lote de correos pendientes.
 [triggers]
