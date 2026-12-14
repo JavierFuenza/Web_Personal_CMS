@@ -9,7 +9,8 @@ dict, con to_js y con JSON.parse). La API REST es la misma que usa
 Configuracion:
   CF_ACCOUNT_ID    variable: id de la cuenta de Cloudflare
   EMAIL_API_TOKEN  secret: token con permiso de Email Sending
-                   (npx wrangler secret put EMAIL_API_TOKEN)
+                   (npx wrangler secret put EMAIL_API_TOKEN). En el Worker del
+                   CMS quedo guardado como EMAI_API_TOKEN y se acepta tambien.
   NEWSLETTER_FROM, NEWSLETTER_FROM_NAME, NEWSLETTER_REPLY_TO (opcional)
 
 Este archivo es igual en Api-Web-Personal y Web_Personal_CMS.
@@ -37,9 +38,14 @@ def account_id(env):
     return _get(env, "CF_ACCOUNT_ID") or _get(env, "R2_ACCOUNT_ID")
 
 
+def api_token(env):
+    # El secret del CMS quedo guardado como EMAI_API_TOKEN (sin la L).
+    return _get(env, "EMAIL_API_TOKEN") or _get(env, "EMAI_API_TOKEN")
+
+
 def configured(env):
     """True si hay con que mandar correo (cuenta, token y remitente)."""
-    return bool(account_id(env) and _get(env, "EMAIL_API_TOKEN") and _get(env, "NEWSLETTER_FROM"))
+    return bool(account_id(env) and api_token(env) and _get(env, "NEWSLETTER_FROM"))
 
 
 def sender(env):
@@ -78,7 +84,7 @@ async def _post(env, msg):
         API_URL.format(account=account_id(env)),
         method="POST",
         headers={
-            "Authorization": f"Bearer {_get(env, 'EMAIL_API_TOKEN')}",
+            "Authorization": f"Bearer {api_token(env)}",
             "Content-Type": "application/json",
         },
         body=json.dumps(msg),
