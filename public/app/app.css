@@ -1,17 +1,25 @@
 /* App para publicar desde el movil. Mismo lenguaje brutalista del sitio:
    monoespaciada, negro sobre blanco, bordes de 2px, un acento rojo. */
 :root {
+  color-scheme: light;
   --acc: #E00000;
   --fg: #000;
   --bg: #FFF;
   --mono: ui-monospace, "SFMono-Regular", Menlo, "Courier New", monospace;
   --serif: Georgia, "Times New Roman", serif;
 }
+/* Modo oscuro: sigue al sistema salvo que en Ajustes se fije claro u oscuro
+   (<html data-tema>). Basta con invertir --fg y --bg; el texto sobre el rojo
+   es siempre blanco. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-tema="claro"]) { color-scheme: dark; --acc: #FF3B3B; --fg: #EDEDED; --bg: #111; }
+}
+:root[data-tema="oscuro"] { color-scheme: dark; --acc: #FF3B3B; --fg: #EDEDED; --bg: #111; }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--fg); }
 body { font: 16px/1.5 var(--mono); -webkit-text-size-adjust: 100%; }
 a { color: var(--fg); text-underline-offset: 3px; }
-a:hover, a:focus-visible { color: var(--bg); background: var(--acc); }
+a:hover, a:focus-visible { color: #FFF; background: var(--acc); }
 :focus-visible { outline: 3px solid var(--acc); outline-offset: 2px; }
 button, input, select, textarea { font: inherit; color: inherit; border-radius: 0; }
 button { cursor: pointer; }
@@ -43,7 +51,7 @@ main { flex: 1; padding: 16px 16px 24px; display: flex; flex-direction: column; 
 
 /* piezas comunes */
 .big { display: flex; align-items: center; justify-content: center; gap: 10px; background: var(--fg); color: var(--bg); text-decoration: none; font-weight: 700; font-size: 20px; min-height: 64px; border: none; width: 100%; }
-.big:hover { background: var(--acc); }
+.big:hover { background: var(--acc); color: #FFF; }
 .go { font-weight: 700; font-size: 18px; background: var(--acc); color: #FFF; border: 2px solid var(--acc); min-height: 60px; width: 100%; }
 .btn { background: var(--bg); border: 2px solid var(--fg); padding: 8px 12px; min-height: 44px; font-size: 14px; }
 .btn.dark { background: var(--fg); color: var(--bg); font-weight: 700; }
@@ -149,7 +157,7 @@ table.formato th, table.formato td { border-bottom: 1px solid var(--fg); padding
 table.formato th { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; border-bottom: 2px solid var(--fg); }
 table.formato td + td, table.formato th + th { border-left: 1px solid var(--fg); }
 table.formato code { font-size: 13px; }
-table.formato mark { background: #FFE600; }
+table.formato mark { background: #FFE600; color: #000; }
 @media (max-width: 400px) {
   .top { gap: 6px; padding-inline: 12px; }
   .top h1 { font-size: 16px; }
