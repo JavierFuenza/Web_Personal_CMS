@@ -58,10 +58,11 @@ cuando esos módulos están desplegados.
   `ahora_snapshot` y `site_text`). Las fotos se suben con la misma URL firmada del panel
   (`POST /upload-url`, PUT directo a R2).
 - Autenticación: la de **Cloudflare Access** del panel. La app está en el mismo
-  host, así que no hay tokens propios. Además, cada ruta de `/app/api` exige la
-  cabecera `Cf-Access-Jwt-Assertion` y responde 401 si falta, para que un
-  despliegue sin Access no quede abierto. En dev local: `APP_DEV = "1"` en
-  `.dev.vars`.
+  host, así que no hay tokens propios. Además, cada ruta del Worker (panel
+  antiguo, `/upload-url`, `/init` y `/app/api`) exige la cabecera
+  `Cf-Access-Jwt-Assertion` y responde 401 si falta, para que un despliegue sin
+  Access no quede abierto. No hay `/docs` ni `/openapi.json`. En dev local:
+  `APP_DEV = "1"` en `.dev.vars`.
 
 Puesta en marcha:
 

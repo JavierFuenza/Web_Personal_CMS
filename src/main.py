@@ -9,11 +9,16 @@ import app_api
 import app_db
 import guestbook_admin
 import newsletter
-from fastapi import FastAPI, Form, Request
+from access import require_access
+from fastapi import Depends, FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from jinja2 import Environment, DictLoader, select_autoescape
 
-app = FastAPI()
+# Toda ruta exige la sesion de Cloudflare Access (CMS-01 en docs/seguridad.md), aunque
+# Access ya este delante del host: si la politica cambia o el Worker queda alcanzable
+# por otro hostname, el panel no queda abierto. Sin /docs, /redoc ni /openapi.json.
+app = FastAPI(dependencies=[Depends(require_access)],
+              docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(app_api.router)
 app.include_router(guestbook_admin.router)
 app.include_router(newsletter.router)

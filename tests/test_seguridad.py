@@ -98,11 +98,7 @@ def _rutas():
 
 # Rutas que HOY responden sin Access. Una ruta nueva que no este aqui y responda
 # sin Access hace fallar la prueba (no queda tapada por el xfail).
-ABIERTAS_HOY = {
-    ("GET", "/init"), ("GET", "/panel"), ("GET", "/form"), ("POST", "/form"), ("POST", "/upload-url"),
-    ("POST", "/entries/bulk"), ("GET", "/editar/1"), ("POST", "/editar/1"),
-    ("GET", "/docs"), ("GET", "/redoc"), ("GET", "/openapi.json"), ("GET", "/docs/oauth2-redirect"),
-}
+ABIERTAS_HOY = set()
 
 
 def _param_ruta(metodo, ruta):
