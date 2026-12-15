@@ -8,7 +8,7 @@ a los otros tres repos.
 | Repo | Qué es | Dónde corre |
 |---|---|---|
 | `Web-Personal` | Sitio estático (HTML/CSS/JS en `src/`, sin build) | Cloudflare Pages, `javierfuenzam.com` |
-| `Api-Web-Personal` | API pública (Python Worker con FastAPI), Worker `web-personal-cms-api` | `api.javierfuenzam.com` |
+| `Api-Web-Personal` | API pública (Python Worker con FastAPI), Worker `api-web-personal` | `api.javierfuenzam.com` |
 | `Web_Personal_CMS` | CMS: panel antiguo (Jinja), app `/app/` (PWA), `/app/api/*`, newsletter y cron. Worker `web-personal-cms` | `cms.javierfuenzam.com`, detrás de Cloudflare Access |
 | `Blog-Web-Personal` | Blog renderizado en el servidor (FastAPI, mistune, Jinja) | `blog.javierfuenzam.com` |
 
@@ -751,13 +751,14 @@ depende de los valores viejos.
 **Antes de desplegar.**
 
 ```sh
-npx wrangler secret list --name web-personal-cms-api
-openssl rand -hex 32 | npx wrangler secret put IP_SALT --name web-personal-cms-api
+npx wrangler secret list --name api-web-personal
+openssl rand -hex 32 | npx wrangler secret put IP_SALT --name api-web-personal
 ```
 
-**Ojo:** el comentario de `wrangler.toml` dice `--name api-web-personal`, pero el Worker
-se llama `web-personal-cms-api`. Un secreto puesto con el nombre equivocado queda en
-otro Worker. Corrige el comentario y confirma con `secret list` que `EMAIL_API_TOKEN`,
+**Ojo:** el Worker desplegado se llama `api-web-personal`: Workers Builds conecta el repo a
+ese nombre. Hasta esta corrección, `name` en `wrangler.toml` decía `web-personal-cms-api`, un
+Worker que no existe; un `wrangler deploy` o `secret put` a mano con ese nombre crea otro Worker.
+Ahora `name = "api-web-personal"`. Confirma con `secret list` que `EMAIL_API_TOKEN`,
 `IP_SALT`, `NEWSLETTER_REPLY_TO` y `GUESTBOOK_NOTIFY_TO` están en el Worker correcto.
 
 ### API-07 — URL del sitio web de una firma demasiado permisiva (Baja)
@@ -1001,8 +1002,9 @@ en una lista aparte.
   de CMS-03 y CMS-06 de raíz.
 - `Blog-Web-Personal/src/render.py`: comentario desactualizado sobre `javascript:`
   (BLOG-03).
-- `Api-Web-Personal/wrangler.toml`: el comentario de `secret put` usa
-  `--name api-web-personal`; el Worker es `web-personal-cms-api` (API-05).
+- `Api-Web-Personal/wrangler.toml`: `name` decía `web-personal-cms-api`, pero el Worker
+  desplegado (Workers Builds) es `api-web-personal`. Se cambió `name` y los comentarios a
+  `api-web-personal` (API-05).
 - Con el tope de 200 de API-01, `escritos.js` y `escrito.js` necesitarán paginación
   cuando haya más de 200 escritos.
 
@@ -1064,11 +1066,11 @@ hay que hacer fuera del código.
 npx wrangler d1 execute cms --remote --file=./sql/guestbook_newsletter.sql   # desde Api-Web-Personal
 ```
 
-**API** (`web-personal-cms-api`):
+**API** (`api-web-personal`):
 
 ```sh
-npx wrangler secret list --name web-personal-cms-api        # deben estar EMAIL_API_TOKEN, IP_SALT, ...
-openssl rand -hex 32 | npx wrangler secret put IP_SALT --name web-personal-cms-api
+npx wrangler secret list --name api-web-personal        # deben estar EMAIL_API_TOKEN, IP_SALT, ...
+openssl rand -hex 32 | npx wrangler secret put IP_SALT --name api-web-personal
 ```
 
 - Sin `IP_SALT` se usa `EMAIL_API_TOKEN`; sin ninguno, la API responde 500.
