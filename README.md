@@ -59,10 +59,13 @@ cuando esos módulos están desplegados.
   (`POST /upload-url`, PUT directo a R2).
 - Autenticación: la de **Cloudflare Access** del panel. La app está en el mismo
   host, así que no hay tokens propios. Además, cada ruta del Worker (panel
-  antiguo, `/upload-url`, `/init` y `/app/api`) exige la cabecera
-  `Cf-Access-Jwt-Assertion` y responde 401 si falta, para que un despliegue sin
-  Access no quede abierto. No hay `/docs` ni `/openapi.json`. En dev local:
-  `APP_DEV = "1"` en `.dev.vars`.
+  antiguo, `/upload-url`, `/init` y `/app/api`) valida el JWT de
+  `Cf-Access-Jwt-Assertion` (firma RS256 con las claves del equipo de Access,
+  `aud`, `iss`, `exp`; ver `src/access.py`) y responde 401 si falta o no es
+  válido, para que un despliegue sin Access no quede abierto. Necesita
+  `ACCESS_TEAM_DOMAIN` y `ACCESS_AUD` en `[vars]` de `wrangler.toml`: si faltan,
+  no entra nadie. No hay `/docs` ni `/openapi.json`. En dev local:
+  `APP_DEV = "1"` en `.dev.vars` (solo vale en `localhost`/`127.0.0.1`).
 
 Puesta en marcha:
 

@@ -144,21 +144,18 @@ JWT_INVALIDOS = {
 }
 
 
-@pendiente("CMS-02", "solo se comprueba que la cabecera exista; no se valida firma, aud, iss ni exp")
 @pytest.mark.parametrize("caso", list(JWT_INVALIDOS))
 def test_jwt_invalido_no_entra(datos, caso):
     r = cliente(datos, token=JWT_INVALIDOS[caso]()).get("/app/api/me")
     assert r.status_code in (401, 403)
 
 
-@pendiente("CMS-02", "sin ACCESS_AUD / ACCESS_TEAM_DOMAIN configurados la app queda abierta")
 def test_sin_configuracion_de_access_no_entra_nadie(datos):
     del datos.ACCESS_AUD
     r = cliente(datos).get("/app/api/me")
     assert r.status_code in (401, 403, 500, 503)
 
 
-@pendiente("CMS-02", "APP_DEV=1 abre la app tambien en produccion")
 def test_app_dev_solo_en_localhost(datos):
     datos.APP_DEV = "1"
     r = cliente(datos, token=None, host="cms.javierfuenzam.com").get("/app/api/me")
@@ -167,7 +164,6 @@ def test_app_dev_solo_en_localhost(datos):
     assert local.status_code == 200
 
 
-@pendiente("CMS-02", "el correo sale de una cabecera, no del JWT validado")
 def test_el_usuario_sale_del_jwt(datos):
     r = cliente(datos, **{"Cf-Access-Authenticated-User-Email": "otro@example.com"}).get("/app/api/me")
     assert r.json()["email"] == "javier@example.com"

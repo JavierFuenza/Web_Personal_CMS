@@ -42,6 +42,15 @@ directory = "public"
 #                 "methods": ["PUT"], "headers": ["content-type"]},
 #     "maxAgeSeconds": 3600}]'
 [vars]
+# Cloudflare Access (CMS-02 en docs/seguridad.md): el Worker valida el JWT que Access
+# manda en Cf-Access-Jwt-Assertion. Si alguna de las dos esta vacia, NO ENTRA NADIE.
+#   ACCESS_TEAM_DOMAIN: Zero Trust > Settings > Custom Pages > "Team domain"
+#                       (https://<equipo>.cloudflareaccess.com).
+#   ACCESS_AUD: Zero Trust > Access > Applications > (la app del CMS) > Overview >
+#               "Application Audience (AUD) Tag".
+# APP_DEV = "1" (saltar Access) solo en .dev.vars y solo vale en localhost.
+ACCESS_TEAM_DOMAIN = ""
+ACCESS_AUD = ""
 R2_ACCOUNT_ID = "f4d45bb160f96ca211298a8658c8cf08"
 R2_BUCKET = "cms-media"
 # URL publica del bucket (la misma que usa la API): previsualizaciones de la app,

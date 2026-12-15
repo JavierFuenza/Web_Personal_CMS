@@ -2,10 +2,10 @@
 
 Vive en el mismo Worker que el panel, asi que queda detras de la misma
 aplicacion de Cloudflare Access: el navegador manda la cookie de Access y no
-hace falta ningun token propio. Como defensa extra, cada ruta exige la cabecera
-`Cf-Access-Jwt-Assertion` que Access agrega a las peticiones autenticadas, para
-que un despliegue sin Access configurado no quede abierto por accidente
-(en desarrollo local se puede saltar con la variable APP_DEV = "1").
+hace falta ningun token propio. Como defensa extra, cada ruta valida el JWT
+`Cf-Access-Jwt-Assertion` que Access agrega a las peticiones autenticadas
+(src/access.py), para que un despliegue sin Access no quede abierto por accidente
+(en desarrollo local, en localhost, se puede saltar con APP_DEV = "1").
 
 Rutas (todas bajo /app/api):
   GET    /me                      quien esta conectado (para comprobar sesion)
