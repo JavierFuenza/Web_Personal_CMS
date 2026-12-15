@@ -29,7 +29,7 @@ La API y el CMS comparten la D1 `cms` y el bucket R2 `cms-media`, que se publica
 | `Blog-Web-Personal` | `tests/test_seguridad.py` | `uv run pytest` |
 | `Web-Personal` | `tests/seguridad.test.mjs` | `cd tests && npm install && npx playwright install chromium && npm test` |
 
-Estado al escribir esto (todas las corridas en verde):
+Estado al escribir esto (antes de la corrección, todas las corridas en verde):
 
 | Repo | Pasan | Pendientes (hallazgos abiertos) |
 |---|---|---|
@@ -37,6 +37,15 @@ Estado al escribir esto (todas las corridas en verde):
 | CMS | 91 | 83 xfail |
 | Blog | 52 | 14 xfail |
 | Sitio | 20 | 4 todo |
+
+Estado después de la corrección (sección 9): **cero pendientes en las cuatro suites**.
+
+| Repo | Pasan | Pendientes |
+|---|---|---|
+| API | 164 | 0 |
+| CMS | 179 | 0 |
+| Blog | 76 | 0 |
+| Sitio | 24 | 0 |
 
 ### Cómo funcionan las pruebas "pendientes"
 
@@ -83,39 +92,39 @@ marcadas para que hoy fallen sin romper la corrida:
 
 | ID | Gravedad | Repo | Hallazgo | Estado |
 |---|---|---|---|---|
-| CMS-01 | **Alta** | CMS | Las rutas del panel antiguo y `/docs` no exigen Access en el Worker | abierto |
-| CMS-02 | **Alta** | CMS | El JWT de Access no se valida: basta con mandar la cabecera | abierto |
-| CMS-03 | **Alta** | CMS | CSRF: cualquier sitio puede escribir en el CMS con la sesión de Access | abierto |
-| CMS-04 | Media | CMS | `/upload-url` firma subidas de cualquier tipo (HTML/SVG en `media.`) | abierto |
-| CMS-06 | Media | CMS | Sin CSP, `X-Frame-Options`, `nosniff` ni `no-store` | abierto |
-| WEB-01 | Media | Sitio | Sin cabeceras de seguridad (`src/_headers`) | abierto |
-| API-06 | Media | API | Cualquier sitio puede firmar o suscribir desde el navegador de sus visitas | abierto |
-| API-09 | Media | API | Sin tope de correos de confirmación por destinatario | abierto |
-| API-03 | Media | API | `GET` del enlace confirma la suscripción (lo abren los antivirus) | abierto |
-| API-05 | Media | API | El hash de IP usa una sal pública si falta `IP_SALT` | abierto |
-| API-01 | Media | API | `limit` sin tope: `-1` o `100000` devuelven toda la tabla | abierto |
-| API-12 | Baja | API | Enteros enormes en la URL responden 500 | abierto |
-| API-02 | Baja | API | Sin tope de etiquetas (D1 admite 100 parámetros) | abierto |
-| API-10 | Baja | API | Sin tope de tamaño del cuerpo | abierto |
-| API-07 | Baja | API | El sitio web de una firma acepta comillas, `<>`, `usuario@`, control | abierto |
-| API-11 | Baja | API | El enlace de confirmación no vence | abierto |
-| API-04 | Baja | API | Sin cabeceras de seguridad en páginas HTML y JSON | abierto |
-| API-08 | Baja | API | `/docs`, `/redoc` y `/openapi.json` públicos | abierto |
-| CMS-05 | Baja | CMS | Las keys de R2 vienen del cliente; borrar puede borrar archivos ajenos | abierto |
-| CMS-07 | Baja | CMS | `GET /init` modifica la base | abierto |
-| CMS-08 | Baja | CMS | El asunto del newsletter admite saltos de línea | abierto |
-| BLOG-01 | Baja | Blog | El slug se pega sin validar en la URL de la API | abierto |
-| BLOG-02 | Baja | Blog | Sin cabeceras de seguridad | abierto |
-| BLOG-03 | Baja | Blog | `mistune` sin versión mínima ni lockfile | abierto |
-| BLOG-04 | Baja | Blog | `/docs`, `/redoc` y `/openapi.json` públicos | abierto |
+| CMS-01 | **Alta** | CMS | Las rutas del panel antiguo y `/docs` no exigen Access en el Worker | arreglado |
+| CMS-02 | **Alta** | CMS | El JWT de Access no se valida: basta con mandar la cabecera | arreglado |
+| CMS-03 | **Alta** | CMS | CSRF: cualquier sitio puede escribir en el CMS con la sesión de Access | arreglado |
+| CMS-04 | Media | CMS | `/upload-url` firma subidas de cualquier tipo (HTML/SVG en `media.`) | arreglado |
+| CMS-06 | Media | CMS | Sin CSP, `X-Frame-Options`, `nosniff` ni `no-store` | arreglado |
+| WEB-01 | Media | Sitio | Sin cabeceras de seguridad (`src/_headers`) | arreglado |
+| API-06 | Media | API | Cualquier sitio puede firmar o suscribir desde el navegador de sus visitas | arreglado |
+| API-09 | Media | API | Sin tope de correos de confirmación por destinatario | arreglado |
+| API-03 | Media | API | `GET` del enlace confirma la suscripción (lo abren los antivirus) | arreglado |
+| API-05 | Media | API | El hash de IP usa una sal pública si falta `IP_SALT` | arreglado |
+| API-01 | Media | API | `limit` sin tope: `-1` o `100000` devuelven toda la tabla | arreglado |
+| API-12 | Baja | API | Enteros enormes en la URL responden 500 | arreglado |
+| API-02 | Baja | API | Sin tope de etiquetas (D1 admite 100 parámetros) | arreglado |
+| API-10 | Baja | API | Sin tope de tamaño del cuerpo | arreglado |
+| API-07 | Baja | API | El sitio web de una firma acepta comillas, `<>`, `usuario@`, control | arreglado |
+| API-11 | Baja | API | El enlace de confirmación no vence | arreglado |
+| API-04 | Baja | API | Sin cabeceras de seguridad en páginas HTML y JSON | arreglado |
+| API-08 | Baja | API | `/docs`, `/redoc` y `/openapi.json` públicos | arreglado |
+| CMS-05 | Baja | CMS | Las keys de R2 vienen del cliente; borrar puede borrar archivos ajenos | arreglado |
+| CMS-07 | Baja | CMS | `GET /init` modifica la base | arreglado |
+| CMS-08 | Baja | CMS | El asunto del newsletter admite saltos de línea | arreglado |
+| BLOG-01 | Baja | Blog | El slug se pega sin validar en la URL de la API | arreglado |
+| BLOG-02 | Baja | Blog | Sin cabeceras de seguridad | arreglado |
+| BLOG-03 | Baja | Blog | `mistune` sin versión mínima ni lockfile | arreglado |
+| BLOG-04 | Baja | Blog | `/docs`, `/redoc` y `/openapi.json` públicos | arreglado |
 
 **Orden sugerido:** CMS-01 → CMS-02 → CMS-03 → CMS-04 → CMS-06 → WEB-01 → API-06 →
 API-09 → API-03 → API-05 → API-01/API-12/API-02/API-10 → el resto.
 
-Hoy la única barrera real del CMS es la configuración de Cloudflare Access. CMS-01,
-CMS-02 y CMS-03 juntos significan que **un error de configuración en Access, o una
-página maliciosa que visites con la sesión abierta, basta para escribir o borrar
-contenido**. Por eso van primero.
+Antes de la corrección, la única barrera real del CMS era la configuración de Cloudflare
+Access. CMS-01, CMS-02 y CMS-03 juntos significaban que **un error de configuración en
+Access, o una página maliciosa que visites con la sesión abierta, bastaba para escribir
+o borrar contenido**. Por eso iban primero.
 
 ---
 
@@ -506,7 +515,9 @@ caché del disco.
    El hash `sha256-Ii6W…` es el del `<script>` en línea del tema en
    `public/app/index.html`. Si ese script cambia, la prueba te dice el hash nuevo
    (o calcúlalo con `printf '%s' '<contenido exacto>' | openssl dgst -sha256 -binary | base64`).
-   `app.js` cambia estilos con `elemento.style.x = ...`, que la CSP permite.
+   **Ojo:** `app.js` ponía los estilos con `setAttribute('style', ...)` (en `h()`), y
+   `style-src 'self'` lo bloquea; la corrección pone `el.style.cssText = ...`, que la CSP
+   sí permite (ver sección 9).
 
 **Pruebas.** `test_paginas_del_panel_con_cabeceras`, `test_api_privada_no_se_cachea`,
 `test_estaticos_con_cabeceras`.
@@ -994,3 +1005,103 @@ en una lista aparte.
   `--name api-web-personal`; el Worker es `web-personal-cms-api` (API-05).
 - Con el tope de 200 de API-01, `escritos.js` y `escrito.js` necesitarán paginación
   cuando haya más de 200 escritos.
+
+---
+
+## 9. Registro de la corrección
+
+Los 25 hallazgos están corregidos, un commit por hallazgo (salvo los dos que se cerraron
+juntos, ver abajo) y con las cuatro suites en verde sin ningún `xfail` ni `todo`. Lo que
+sigue es lo que **no** coincide con el código orientativo de las secciones 2 a 5 y lo que
+hay que hacer fuera del código.
+
+### Desvíos y hallazgos de la corrección
+
+- **API-04 ↔ API-06: `Origin: null` en confirmar y darse de baja.** Con
+  `Referrer-Policy: no-referrer` (que exige la prueba de API-04) el navegador manda
+  `Origin: null` en el POST del formulario, incluso al mismo origen, y el middleware de
+  API-06 respondía 403: **los botones de las dos páginas dejaban de funcionar**. Ninguna
+  prueba lo detectaba; salió al probarlo en Chromium. Solución: `/api/newsletter/confirm`
+  y `/api/newsletter/unsubscribe` aceptan `null` (solo actúan con el token secreto del
+  enlace); firmar y suscribir lo siguen rechazando. Cubierto por
+  `test_botones_de_confirmar_y_baja_mandan_origin_null`.
+- **CMS-06: `style-src 'self'` rompía la app.** `h()` de `public/app/app.js` usaba
+  `setAttribute('style', ...)`, que esa CSP bloquea (decenas de estilos de la interfaz).
+  Ahora usa `el.style.cssText`. Comprobado en Chromium con `public/_headers` aplicado:
+  sin violaciones de CSP, y con el `h()` anterior sí las hay.
+- **CMS-02:** una `kid` desconocida refresca las claves de Access (como mucho cada 5 min) y
+  si Access no responde, 503 (no 401: no es culpa de la sesión). Se rechazan claves RSA de
+  menos de 2048 bits.
+- **CMS-04:** la firma SigV4 con `content-type` se comparó con botocore (misma firma con
+  y sin tipo). `make_key` recorta los nombres largos para que la key siempre sea válida.
+- **CMS-05:** la key se valida tal como llega (antes de `clean_str`, que recorta `\n`), el
+  lote entero se valida antes de crear nada y el panel antiguo (`/form`, `/entries/bulk`)
+  tiene la misma protección. Borrar o reemplazar borra el archivo de R2 solo si ninguna
+  entry ni nota lo usa.
+- **API-01 y API-12 van en un solo commit:** sus pruebas comparten `limit`/`offset`
+  enormes y no se pueden cerrar por separado sin dejar un `XPASS(strict)`.
+- **API-03:** `tests/test_subscribe.py` confirmaba con GET; ahora confirma con POST (es el
+  cambio de contrato que pide el hallazgo).
+- **API-07:** solo se recortan espacios (no `\t` ni `\n`) para que un tabulador final no
+  se pierda y la URL se rechace, como pide la prueba.
+- **API-09 y API-11:** el cron del CMS borra el registro de confirmaciones de más de 2
+  días y las suscripciones `pending` de más de 30. Si falta la tabla nueva, el cron no
+  se detiene. El enlace vencido responde 410.
+- **API-10:** middleware ASGI puro; también corta cuerpos por partes sin `Content-Length`.
+- **CMS-07:** además del código, el README dice `POST /init`.
+- **BLOG-03:** se commiteó `uv.lock`.
+- **Sigue abierto, fuera de los 25 hallazgos:** el formulario de edición del panel antiguo
+  (sección 8) hace POST a `/form`; con el mismo slug choca con el único y vuelve con
+  `?msg=Error`. Lo más simple es borrar el panel antiguo y quedarse con `/app/`.
+
+### Antes de desplegar (todo lo que el código no puede hacer)
+
+**Orden recomendado:** 1) D1 remota, 2) secretos, 3) API, 4) CMS, 5) sitio, 6) blog.
+
+**D1 remota** (la tabla nueva de API-09; el cron del CMS tolera que falte, la API no):
+
+```sh
+npx wrangler d1 execute cms --remote --file=./sql/guestbook_newsletter.sql   # desde Api-Web-Personal
+```
+
+**API** (`web-personal-cms-api`):
+
+```sh
+npx wrangler secret list --name web-personal-cms-api        # deben estar EMAIL_API_TOKEN, IP_SALT, ...
+openssl rand -hex 32 | npx wrangler secret put IP_SALT --name web-personal-cms-api
+```
+
+- Sin `IP_SALT` se usa `EMAIL_API_TOKEN`; sin ninguno, la API responde 500.
+- El enlace de confirmación de los correos ya enviados sigue sirviendo 7 días, pero ahora
+  muestra un botón: confirmar es un clic más.
+- Opcional, recomendado: regla de WAF Rate Limiting para `POST api.javierfuenzam.com/api/*`
+  (sección 7, punto 5).
+
+**CMS** (`web-personal-cms`): **si se despliega sin esto, no entra nadie** (falla cerrado).
+
+1. En `wrangler.toml` rellenar `ACCESS_TEAM_DOMAIN` y `ACCESS_AUD` (hoy están vacíos a
+   propósito; el AUD está en Zero Trust › Access › Applications › la app del CMS ›
+   Overview). Van en el **mismo** despliegue.
+2. `npx wrangler secret list --name web-personal-cms`: `APP_DEV` no debe aparecer.
+3. Zero Trust: la aplicación debe cubrir `cms.javierfuenzam.com` con la ruta vacía;
+   cookie SameSite = Lax y HTTP Only. Luego: `curl -sI https://cms.javierfuenzam.com/panel`
+   y `.../static/form.js` deben redirigir a `*.cloudflareaccess.com`; y
+   `https://cms.javierfuenzam.com/_headers` no debe devolver el archivo.
+4. Probar con `npx wrangler dev`: que `get_jwks` funcione con `pyodide.http.pyfetch` (si
+   no, usar `from js import fetch` como el blog) y que `request.url.scheme` sea `https`
+   detrás de Cloudflare (CMS-03; si no, comparar contra una variable `CMS_ORIGIN`).
+5. Revisar que el bucket no tenga objetos `.html`, `.htm`, `.svg`, `.xhtml` ni `.js`, y
+   que la regla CORS siga permitiendo `PUT` con `content-type` desde el CMS.
+6. Subir una foto y un video reales desde la app y desde el panel (CMS-04), y abrir la app
+   con la consola: sin errores «Refused to …» (CMS-06). El `connect-src` lleva el endpoint
+   S3 de R2 de la cuenta actual.
+7. Llamar `POST /init` una vez (`fetch('/init', {method: 'POST'})` desde la consola de una
+   página del CMS) ya no es necesario si las tablas existen.
+
+**Sitio** (Cloudflare Pages): el directorio de salida debe ser `src` (el `_headers` va en
+la raíz). Después: `curl -sI https://javierfuenzam.com/ | grep -i -E
+'content-security|strict-transport|x-frame'` y recorrer el sitio con la consola abierta.
+Con el tope de 200 de API-01, `escritos.js` y `escrito.js` necesitarán paginación cuando
+haya más de 200 escritos.
+
+**Blog:** nada fuera del código (el `uv.lock` ya está en el repo).
