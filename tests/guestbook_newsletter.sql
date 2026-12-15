@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS guestbook_entry (
     status      TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved')),
     flag        TEXT,              -- motivo de sospecha de spam, p.ej. 'PARECE SPAM · 4 enlaces'
     link_count  INTEGER NOT NULL DEFAULT 0,
-    ip_hash     TEXT,              -- sha256(salt + ip), solo para limitar envios
+    ip_hash     TEXT,              -- HMAC-SHA256(secreto, ip), solo para limitar envios
     created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     approved_at TEXT,
     replied_at  TEXT
