@@ -100,3 +100,30 @@ def test_test_send(client, env):
     r = client.post("/app/api/newsletter/send", json={"kind": "post", "ids": 1, "test_to": "yo@example.com"}).json()
     assert r["test"] and env.EMAIL.sent[0]["subject"].startswith("[prueba]")
     assert client.get("/app/api/newsletter/campaigns").json() == []
+
+
+def test_cron_purga_lo_vencido(env):
+    import asyncio
+    import newsletter
+
+    c = env.cms.conn
+    c.executescript("""
+        INSERT INTO subscriber (email, token, status, created_at) VALUES
+          ('viejo@example.com', 't1', 'pending', '2020-01-01T00:00:00Z'),
+          ('fresco@example.com', 't2', 'pending', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+          ('activo@example.com', 't3', 'active', '2020-01-01T00:00:00Z');
+        INSERT INTO newsletter_confirm_log (subscriber_id, sent_at) VALUES
+          (1, '2020-01-01T00:00:00Z'), (2, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
+    """)
+    asyncio.run(newsletter.run_scheduled(env))
+    assert [r[0] for r in c.execute("SELECT email FROM subscriber ORDER BY id")] == [
+        "fresco@example.com", "activo@example.com"]
+    assert c.execute("SELECT COUNT(*) FROM newsletter_confirm_log").fetchone()[0] == 1
+
+
+def test_cron_sigue_mandando_si_falla_la_purga(env):
+    import asyncio
+    import newsletter
+
+    env.cms.conn.execute("DROP TABLE newsletter_confirm_log")  # tabla nueva aun sin aplicar en la D1
+    asyncio.run(newsletter.run_scheduled(env))  # no debe lanzar
