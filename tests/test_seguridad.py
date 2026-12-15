@@ -186,17 +186,13 @@ ESCRITURAS = [
     ("DELETE", "/app/api/notes/1", None),
 ]
 # Con JSON en text/plain el navegador no pide preflight: es un "simple request".
-# Las rutas con modelo Pydantic ya lo rechazan (FastAPI exige application/json).
-TEXT_PLAIN_YA_RECHAZADO = {"/app/api/newsletter/send"}
 
 
 def _params_text_plain():
     for metodo, ruta, cuerpo in ESCRITURAS:
         if metodo != "POST":
             continue  # PUT/PATCH/DELETE siempre llevan preflight
-        marcas = [] if ruta in TEXT_PLAIN_YA_RECHAZADO else [
-            pendiente("CMS-03", "acepta JSON con Content-Type text/plain (CSRF sin preflight)")]
-        yield pytest.param(metodo, ruta, cuerpo, marks=marcas, id=f"{metodo} {ruta}")
+        yield pytest.param(metodo, ruta, cuerpo, id=f"{metodo} {ruta}")
 
 
 @pytest.mark.parametrize("metodo,ruta,cuerpo", list(_params_text_plain()))
@@ -205,14 +201,12 @@ def test_json_en_text_plain_se_rechaza(datos, metodo, ruta, cuerpo):
     assert r.status_code in (400, 403, 415, 422)
 
 
-@pendiente("CMS-03", "no se comprueba el origen de las escrituras")
 @pytest.mark.parametrize("metodo,ruta,cuerpo", ESCRITURAS, ids=[f"{m} {r}" for m, r, _ in ESCRITURAS])
 def test_escritura_desde_otro_origen_se_rechaza(datos, metodo, ruta, cuerpo):
     r = cliente(datos, origin=OTRO).request(metodo, ruta, json=cuerpo)
     assert r.status_code == 403
 
 
-@pendiente("CMS-03", "no se mira Sec-Fetch-Site")
 @pytest.mark.parametrize("sitio", ["cross-site", "same-site"])
 def test_escritura_con_sec_fetch_site_ajeno_se_rechaza(datos, sitio):
     r = cliente(datos, **{"sec-fetch-site": sitio}).post("/app/api/notes", json={"body": "csrf"})
@@ -226,7 +220,6 @@ def test_escritura_del_mismo_origen_funciona(datos, metodo, ruta, cuerpo):
     assert r.status_code == 200, r.text
 
 
-@pendiente("CMS-03", "el formulario del panel se puede enviar desde otro sitio")
 @pytest.mark.parametrize("origen", [OTRO, "null"])
 def test_formulario_del_panel_desde_otro_origen(datos, origen):
     antes = _cuenta(datos, "entry")

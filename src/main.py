@@ -23,6 +23,34 @@ app.include_router(app_api.router)
 app.include_router(guestbook_admin.router)
 app.include_router(newsletter.router)
 
+# --- CSRF (CMS-03 en docs/seguridad.md) ------------------------------------------------
+# Access deja pasar cualquier peticion que lleve la cookie de la sesion, y una pagina
+# ajena (o un subdominio de javierfuenzam.com, que es el mismo "sitio") puede hacer que
+# el navegador mande un POST con esa cookie sin preflight de CORS: un <form> o un fetch
+# "no-cors" con JSON en text/plain. Por eso las escrituras solo se aceptan desde este
+# mismo origen y las rutas JSON exigen application/json (eso si fuerza un preflight).
+_METODOS_SEGUROS = {"GET", "HEAD", "OPTIONS"}
+_RUTAS_JSON = ("/app/api/", "/entries/bulk", "/upload-url")
+
+
+@app.middleware("http")
+async def contra_csrf(request: Request, call_next):
+    """Escrituras solo desde este mismo origen, y JSON solo con application/json."""
+    if request.method not in _METODOS_SEGUROS:
+        propio = f"{request.url.scheme}://{request.url.netloc}"
+        origen = request.headers.get("origin")
+        sitio = request.headers.get("sec-fetch-site")
+        if (origen is not None and origen != propio) or (
+            sitio is not None and sitio not in ("same-origin", "none")
+        ):
+            return JSONResponse({"detail": "Origen no permitido"}, status_code=403)
+        tipo = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        con_cuerpo = request.headers.get("content-length", "0") != "0" or "transfer-encoding" in request.headers
+        if request.url.path.startswith(_RUTAS_JSON) and con_cuerpo and tipo != "application/json":
+            return JSONResponse({"detail": "Se espera Content-Type: application/json"}, status_code=415)
+    return await call_next(request)
+
+
 # Templates embebidos (sin filesystem en runtime). /static lo sirve Workers
 # Assets (ver wrangler.toml), no FastAPI.
 _jinja = Environment(
