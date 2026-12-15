@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS guestbook_entry (
     status      TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved')),
     flag        TEXT,              -- motivo de sospecha de spam, p.ej. 'PARECE SPAM · 4 enlaces'
     link_count  INTEGER NOT NULL DEFAULT 0,
-    ip_hash     TEXT,              -- sha256(salt + ip), solo para limitar envios
+    ip_hash     TEXT,              -- HMAC-SHA256(secreto, ip), solo para limitar envios
     created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     approved_at TEXT,
     replied_at  TEXT
@@ -36,6 +36,15 @@ CREATE TABLE IF NOT EXISTS subscriber (
 );
 CREATE INDEX IF NOT EXISTS idx_subscriber_status ON subscriber(status);
 CREATE INDEX IF NOT EXISTS idx_subscriber_ip ON subscriber(ip_hash, created_at);
+
+-- Registro de confirmaciones enviadas, para topar cuantas recibe una misma direccion
+-- (3 cada 24 h): sin esto cualquiera puede hacer que el dominio mande un correo a la
+-- misma victima cada 10 minutos. Se puede purgar lo de mas de 2 dias.
+CREATE TABLE IF NOT EXISTS newsletter_confirm_log (
+    subscriber_id INTEGER NOT NULL,
+    sent_at       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_newsletter_confirm_log ON newsletter_confirm_log (subscriber_id, sent_at);
 
 -- Un correo del newsletter (un envio a todos los suscriptores activos).
 CREATE TABLE IF NOT EXISTS newsletter_campaign (

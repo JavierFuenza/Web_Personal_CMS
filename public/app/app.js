@@ -32,6 +32,8 @@ function h(tag, attrs = {}, ...kids) {
     if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (k === 'class') el.className = v;
     else if (k === 'value') el.value = v;
+    // style por CSSOM: setAttribute('style') lo bloquea la CSP (style-src 'self', CMS-06).
+    else if (k === 'style') el.style.cssText = v;
     else el.setAttribute(k, v === true ? '' : v);
   }
   for (const kid of kids.flat()) {
@@ -160,11 +162,12 @@ async function exifDate(file) {
   return null;
 }
 
-function putWithProgress(url, file, onProgress) {
+function putWithProgress(url, file, contentType, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', url);
-    if (file.type) xhr.setRequestHeader('Content-Type', file.type);
+    // El tipo va firmado en la URL: tiene que ser exactamente el que devolvio /upload-url.
+    xhr.setRequestHeader('Content-Type', contentType);
     xhr.upload.onprogress = e => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
     xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`R2 respondió ${xhr.status}`)));
     xhr.onerror = () => reject(new Error('Falló la subida a R2'));
@@ -173,8 +176,8 @@ function putWithProgress(url, file, onProgress) {
 }
 
 async function uploadFile(file, onProgress = () => {}) {
-  const { key, url } = await api('/upload-url', { method: 'POST', body: { filename: file.name || 'foto.jpg', content_type: file.type } });
-  await putWithProgress(url, file, onProgress);
+  const { key, url, content_type } = await api('/upload-url', { method: 'POST', body: { filename: file.name || 'foto.jpg', content_type: file.type } });
+  await putWithProgress(url, file, content_type, onProgress);
   const dims = await imageSize(file);
   return { key, name: file.name, size: file.size, ...dims };
 }

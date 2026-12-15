@@ -21,7 +21,8 @@ uv run pywrangler dev
 uv run pywrangler deploy
 ```
 
-Tras desplegar, `GET /init` tambien crea las tablas (idempotente). Panel en `/panel`.
+Tras desplegar, `POST /init` tambien crea las tablas (idempotente; desde la consola del navegador, en una
+pagina del CMS: `fetch('/init', {method: 'POST'})`). Panel en `/panel`.
 
 ## Notas de la migracion a Workers
 
@@ -58,14 +59,18 @@ cuando esos módulos están desplegados.
   `ahora_snapshot` y `site_text`). Las fotos se suben con la misma URL firmada del panel
   (`POST /upload-url`, PUT directo a R2).
 - Autenticación: la de **Cloudflare Access** del panel. La app está en el mismo
-  host, así que no hay tokens propios. Además, cada ruta de `/app/api` exige la
-  cabecera `Cf-Access-Jwt-Assertion` y responde 401 si falta, para que un
-  despliegue sin Access no quede abierto. En dev local: `APP_DEV = "1"` en
-  `.dev.vars`.
+  host, así que no hay tokens propios. Además, cada ruta del Worker (panel
+  antiguo, `/upload-url`, `/init` y `/app/api`) valida el JWT de
+  `Cf-Access-Jwt-Assertion` (firma RS256 con las claves del equipo de Access,
+  `aud`, `iss`, `exp`; ver `src/access.py`) y responde 401 si falta o no es
+  válido, para que un despliegue sin Access no quede abierto. Necesita
+  `ACCESS_TEAM_DOMAIN` y `ACCESS_AUD` en `[vars]` de `wrangler.toml`: si faltan,
+  no entra nadie. No hay `/docs` ni `/openapi.json`. En dev local:
+  `APP_DEV = "1"` en `.dev.vars` (solo vale en `localhost`/`127.0.0.1`).
 
 Puesta en marcha:
 
-1. Desplegar y abrir `GET /init` una vez (crea `note`, `ahora_snapshot` y
+1. Desplegar y llamar `POST /init` una vez (`fetch('/init', {method: 'POST'})` en la consola, en una página del CMS) (crea `note`, `ahora_snapshot` y
    `site_text`; esta última también se crea sola al guardar por primera vez).
 2. La política de Access debe cubrir todo el host del CMS (incluido `/app/`).
    Para que Access no se pueda saltar, `wrangler.toml` apaga la URL

@@ -272,7 +272,9 @@ def render(env, kind, items, also, *, intro=None, subject=None):
     """Devuelve (subject, html, text). El html y el text llevan
     {{UNSUBSCRIBE_URL}} para reemplazar por suscriptor."""
     meta, title, summary, image, button, url, default_subject = _feature(env, kind, items)
-    subject = (subject or default_subject).strip()
+    # Una sola linea (CMS-08 en docs/seguridad.md): el asunto sale del titulo o del campo `subject`
+    # y un \r\n en un asunto es un riesgo innecesario si cambia el transporte.
+    subject = " ".join((subject or "").split()) or " ".join(default_subject.split())
     host = site_base(env).split("://", 1)[-1]
     guestbook = _env(env, "GUESTBOOK_URL", site_base(env) + "/visitas.html")
     intro_text = (intro or "Hola. Publiqué algo nuevo:").strip()
@@ -493,8 +495,22 @@ async def process_batch(env, campaign_id=None, limit=None):
     return sent
 
 
+async def purgar_vencidos(env):
+    """Borra datos que ya no sirven (API-09 y API-11 en docs/seguridad.md): el registro
+    de confirmaciones de mas de 2 dias y las suscripciones que nunca se confirmaron en
+    30 dias (su enlace vencio a los 7). Son datos personales sin consentimiento."""
+    await env.cms.prepare(
+        "DELETE FROM newsletter_confirm_log WHERE sent_at < ?").bind(_ago(days=2)).run()
+    await env.cms.prepare(
+        "DELETE FROM subscriber WHERE status = 'pending' AND created_at < ?").bind(_ago(days=30)).run()
+
+
 async def run_scheduled(env):
-    """Para el cron: vacia la cola por lotes."""
+    """Para el cron: purga lo vencido y vacia la cola por lotes."""
+    try:
+        await purgar_vencidos(env)
+    except Exception as e:  # p. ej. falta aplicar la tabla nueva: no debe frenar los envios
+        print(f"newsletter: no se pudo purgar ({e})")
     return await process_batch(env)
 
 

@@ -32,8 +32,58 @@ def sanitize_filename(name):
     return name.strip("-.") or "archivo"
 
 
+MAX_NOMBRE = 150  # la key entera (uuid + nombre) tiene que caber en KEY_OK (255)
+
+
 def make_key(name):
-    return f"{uuid4()}-{sanitize_filename(name)}"
+    limpio = sanitize_filename(name)
+    if len(limpio) > MAX_NOMBRE:  # se recorta el nombre, no la extension (TIPOS la exige al final)
+        stem, punto, ext = limpio.rpartition(".")
+        limpio = (stem[:MAX_NOMBRE - len(ext) - 1] + "." + ext) if punto and len(ext) < 20 else limpio[:MAX_NOMBRE]
+    return f"{uuid4()}-{limpio}"
+
+
+# Las keys de R2 las emite make_key (CMS-05 en docs/seguridad.md) y vuelven del cliente al
+# crear la publicacion: se aceptan solo con ese formato, para que no se pueda guardar
+# `../otro` ni la key de otra carpeta y despues borrarla con la publicacion.
+_KEY_OK = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,254}")
+
+
+def key_valida(key):
+    # fullmatch, no match(...$): con $ la key "x.jpg\n" pasa (el $ calza antes del \n final)
+    return isinstance(key, str) and _KEY_OK.fullmatch(key) is not None and ".." not in key
+
+
+# Lista blanca de subidas (CMS-04 en docs/seguridad.md): extension -> tipos aceptados
+# (el primero es el que se firma si el cliente no dice ninguno). Nada que un navegador
+# ejecute como pagina (html, svg, js...) puede quedar publicado en media.javierfuenzam.com.
+TIPOS = {
+    "jpg": ("image/jpeg",), "jpeg": ("image/jpeg",), "png": ("image/png",),
+    "gif": ("image/gif",), "webp": ("image/webp",), "avif": ("image/avif",),
+    "heic": ("image/heic", "image/heif"), "heif": ("image/heif", "image/heic"),
+    "mp4": ("video/mp4",), "mov": ("video/quicktime",), "webm": ("video/webm",),
+    "m4v": ("video/x-m4v", "video/mp4"),
+}
+
+
+def extension(name):
+    """Extension en minusculas del nombre ya saneado, o None si no tiene."""
+    limpio = sanitize_filename(name)
+    return limpio.rsplit(".", 1)[1].lower() if "." in limpio else None
+
+
+def tipo_de_subida(filename, content_type=None):
+    """Content-Type que se firma para subir `filename`. ValueError si no se acepta:
+    extension fuera de TIPOS o content_type que no corresponde a esa extension."""
+    ext = extension(filename)
+    if ext not in TIPOS:
+        raise ValueError("Tipo de archivo no permitido")
+    declarado = (content_type or "").split(";")[0].strip().lower()
+    if not declarado:
+        return TIPOS[ext][0]
+    if declarado not in TIPOS[ext]:
+        raise ValueError("El tipo del archivo no corresponde a su extension")
+    return declarado
 
 
 # --- Lectura de dimensiones por header (PNG/GIF/JPEG/WebP) -------------------
@@ -130,6 +180,28 @@ async def delete_file(env, key):
     await env.cms_media.delete(key)
 
 
+async def _usos(env, tabla, key):
+    try:
+        fila = await env.cms.prepare(f"SELECT COUNT(*) AS n FROM {tabla} WHERE file_path = ?").bind(key).first()
+    except Exception:  # la tabla `note` solo existe si se uso la app
+        return 0
+    if fila is None:
+        return 0
+    from db import _to_dict
+
+    return _to_dict(fila)["n"]
+
+
+async def borrar_si_huerfano(env, key):
+    """Borra el objeto de R2 solo si ya ninguna publicacion (entry o nota) lo usa (CMS-05).
+    Se llama DESPUES de borrar o cambiar la fila: antes, el borrado de una publicacion se
+    llevaba el archivo aunque otra lo tuviera guardado."""
+    if not key:
+        return
+    if await _usos(env, "entry", key) + await _usos(env, "note", key) == 0:
+        await delete_file(env, key)
+
+
 # --- Presigned PUT (AWS SigV4, S3 API de R2) --------------------------------
 # Firma una URL para que el browser suba el archivo directo a R2 sin pasar por
 # el Worker. Solo stdlib (hashlib/hmac), disponible en Pyodide.
@@ -147,12 +219,13 @@ def _signing_key(secret, datestamp, region, service):
 
 
 def presign_put(account_id, access_key, secret_key, bucket, key,
-                expires=600, region="auto"):
+                expires=600, region="auto", content_type=None):
     """URL firmada (SigV4) para un PUT directo a R2 via su endpoint S3.
 
     El browser sube los bytes a esta URL; el Worker queda fuera del data path.
-    Se firma solo el header `host` y se usa UNSIGNED-PAYLOAD, para que el PUT
-    del browser no necesite cabeceras extra que rompan la firma.
+    Se firman `host` y, si se da, `content-type` (CMS-04): R2 rechaza un PUT con
+    otro tipo, asi un `foto.jpg` no puede quedar publicado como text/html. El PUT
+    del browser debe mandar exactamente ese Content-Type. UNSIGNED-PAYLOAD.
     """
     service = "s3"
     host = f"{account_id}.r2.cloudflarestorage.com"
@@ -169,7 +242,7 @@ def presign_put(account_id, access_key, secret_key, bucket, key,
         "X-Amz-Credential":    f"{access_key}/{credential_scope}",
         "X-Amz-Date":          amz_date,
         "X-Amz-Expires":       str(expires),
-        "X-Amz-SignedHeaders": "host",
+        "X-Amz-SignedHeaders": "content-type;host" if content_type else "host",
     }
     canonical_querystring = "&".join(
         f"{quote(k, safe='-_.~')}={quote(v, safe='-_.~')}"
@@ -179,8 +252,8 @@ def presign_put(account_id, access_key, secret_key, bucket, key,
         "PUT",
         canonical_uri,
         canonical_querystring,
-        f"host:{host}\n",
-        "host",
+        (f"content-type:{content_type}\n" if content_type else "") + f"host:{host}\n",
+        query["X-Amz-SignedHeaders"],
         "UNSIGNED-PAYLOAD",
     ])
     string_to_sign = "\n".join([

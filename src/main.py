@@ -9,14 +9,78 @@ import app_api
 import app_db
 import guestbook_admin
 import newsletter
-from fastapi import FastAPI, Form, Request
+from access import require_access
+from fastapi import Depends, FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from jinja2 import Environment, DictLoader, select_autoescape
 
-app = FastAPI()
+# Toda ruta exige la sesion de Cloudflare Access (CMS-01 en docs/seguridad.md), aunque
+# Access ya este delante del host: si la politica cambia o el Worker queda alcanzable
+# por otro hostname, el panel no queda abierto. Sin /docs, /redoc ni /openapi.json.
+app = FastAPI(dependencies=[Depends(require_access)],
+              docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(app_api.router)
 app.include_router(guestbook_admin.router)
 app.include_router(newsletter.router)
+
+# --- Cabeceras de seguridad (CMS-06 en docs/seguridad.md) ----------------------------
+# Las paginas del panel antiguo no se pueden incrustar (clickjacking) y tienen CSP; las
+# respuestas de /app/api (correos de suscriptores, etc.) no se guardan en caches. Los
+# estaticos de /app/ y /static/ los sirve Workers Assets y sus cabeceras van en
+# public/_headers. El panel usa un <style> en linea (views.py), de ahi 'unsafe-inline'
+# en style-src; todos sus scripts son archivos de /static/. connect-src es el endpoint
+# S3 de R2 (R2_ACCOUNT_ID de wrangler.toml): el PUT directo de las subidas.
+_CSP_PANEL = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' https://media.javierfuenzam.com blob: data:; "
+    "media-src 'self' https://media.javierfuenzam.com blob:; "
+    "connect-src 'self' https://f4d45bb160f96ca211298a8658c8cf08.r2.cloudflarestorage.com; "
+    "font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; "
+    "frame-ancestors 'none'"
+)
+
+
+@app.middleware("http")
+async def cabeceras_de_seguridad(request: Request, call_next):
+    resp = await call_next(request)
+    h = resp.headers
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("Referrer-Policy", "same-origin")
+    if h.get("content-type", "").startswith("text/html"):
+        h.setdefault("Content-Security-Policy", _CSP_PANEL)
+        h.setdefault("X-Frame-Options", "DENY")
+    if request.url.path.startswith("/app/api/"):
+        h["Cache-Control"] = "no-store"
+    return resp
+
+
+# --- CSRF (CMS-03 en docs/seguridad.md) ------------------------------------------------
+# Access deja pasar cualquier peticion que lleve la cookie de la sesion, y una pagina
+# ajena (o un subdominio de javierfuenzam.com, que es el mismo "sitio") puede hacer que
+# el navegador mande un POST con esa cookie sin preflight de CORS: un <form> o un fetch
+# "no-cors" con JSON en text/plain. Por eso las escrituras solo se aceptan desde este
+# mismo origen y las rutas JSON exigen application/json (eso si fuerza un preflight).
+_METODOS_SEGUROS = {"GET", "HEAD", "OPTIONS"}
+_RUTAS_JSON = ("/app/api/", "/entries/bulk", "/upload-url")
+
+
+@app.middleware("http")
+async def contra_csrf(request: Request, call_next):
+    """Escrituras solo desde este mismo origen, y JSON solo con application/json."""
+    if request.method not in _METODOS_SEGUROS:
+        propio = f"{request.url.scheme}://{request.url.netloc}"
+        origen = request.headers.get("origin")
+        sitio = request.headers.get("sec-fetch-site")
+        if (origen is not None and origen != propio) or (
+            sitio is not None and sitio not in ("same-origin", "none")
+        ):
+            return JSONResponse({"detail": "Origen no permitido"}, status_code=403)
+        tipo = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        con_cuerpo = request.headers.get("content-length", "0") != "0" or "transfer-encoding" in request.headers
+        if request.url.path.startswith(_RUTAS_JSON) and con_cuerpo and tipo != "application/json":
+            return JSONResponse({"detail": "Se espera Content-Type: application/json"}, status_code=415)
+    return await call_next(request)
+
 
 # Templates embebidos (sin filesystem en runtime). /static lo sirve Workers
 # Assets (ver wrangler.toml), no FastAPI.
@@ -41,7 +105,7 @@ class Default(WorkerEntrypoint):
         await newsletter.run_scheduled(env or self.env)
 
 
-@app.get("/init")
+@app.post("/init")  # POST, no GET (CMS-07 en docs/seguridad.md): un GET con efectos se dispara con un <img>
 async def init(request: Request):
     env = request.scope["env"]
     await db.init_db(env)
@@ -62,19 +126,30 @@ async def form_get(request: Request):
 async def upload_url(request: Request):
     """Firma una URL de subida directa a R2 para el archivo que indica el cliente.
 
-    El browser hace el PUT a esa URL; los bytes no pasan por el Worker.
+    El browser hace el PUT a esa URL con el Content-Type devuelto; los bytes no pasan
+    por el Worker. Solo fotos y videos (uploads.TIPOS): 400 para cualquier otra cosa.
     """
     env = request.scope["env"]
-    data = await request.json()
-    key = uploads.make_key(data.get("filename") or "archivo")
+    try:
+        data = await request.json()
+        if not isinstance(data, dict):
+            raise ValueError
+        filename, declarado = data.get("filename"), data.get("content_type")
+        if not isinstance(filename, str) or not (declarado is None or isinstance(declarado, str)):
+            raise ValueError
+        content_type = uploads.tipo_de_subida(filename, declarado)
+    except ValueError as e:
+        return JSONResponse({"detail": str(e) or "Peticion invalida"}, status_code=400)
+    key = uploads.make_key(filename)
     url = uploads.presign_put(
         env.R2_ACCOUNT_ID,
         env.R2_ACCESS_KEY_ID,
         env.R2_SECRET_ACCESS_KEY,
         env.R2_BUCKET,
         key,
+        content_type=content_type,
     )
-    return {"key": key, "url": url}
+    return {"key": key, "url": url, "content_type": content_type}
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 
@@ -137,7 +212,7 @@ async def _save_entry_with_meta(env, base, key, size, width, height):
     try:
         await db.create_entry(env, entry_data)
     except Exception:
-        await uploads.delete_file(env, key)
+        await uploads.borrar_si_huerfano(env, key)
         raise
 
 
@@ -167,6 +242,9 @@ async def form_post(
     photo_tags:   list[str] = Form(default=[]),
 ):
     env = request.scope["env"]
+    # CMS-05: las keys de R2 vienen del cliente; solo las que emite /upload-url.
+    if not all(uploads.key_valida(k) for k in file_keys):
+        return RedirectResponse(url="/panel?msg=Error", status_code=303)
     shared_tags = _split_tags(tags)
 
     # Campos compartidos comunes a single y batch (sin slug: se resuelve por entry).
@@ -252,15 +330,18 @@ async def entries_bulk(request: Request):
     elif action == "draft":
         count = await db.draft_bulk(env, ids)
     else:
-        # Borrar primero el objeto R2 (si lo hay) para no dejar huerfanos.
+        # Primero las filas; despues el objeto R2, solo si ya nadie lo usa (CMS-05).
+        keys = []
         for entry_id in ids:
             entry, _ = await db.get_detail(env, entry_id)
             if entry and entry.get("file_path"):
-                try:
-                    await uploads.delete_file(env, entry["file_path"])
-                except Exception:
-                    pass  # no bloquear el borrado si R2 falla
+                keys.append(entry["file_path"])
         count = await db.delete_bulk(env, ids)
+        for key in dict.fromkeys(keys):
+            try:
+                await uploads.borrar_si_huerfano(env, key)
+            except Exception:
+                pass  # no bloquear el borrado si R2 falla
 
     return JSONResponse({"ok": True, "count": count})
 
