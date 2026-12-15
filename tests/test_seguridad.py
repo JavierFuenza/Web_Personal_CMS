@@ -234,7 +234,6 @@ def _firmar_subida(env, filename, content_type):
     return cliente(env).post("/upload-url", json={"filename": filename, "content_type": content_type})
 
 
-@pendiente("CMS-04", "/upload-url firma cualquier extension y tipo: HTML/SVG en media.javierfuenzam.com")
 @pytest.mark.parametrize("filename,content_type", [
     ("evil.html", "text/html"), ("evil.htm", "text/html"), ("x.svg", "image/svg+xml"),
     ("x.xhtml", "application/xhtml+xml"), ("x.js", "text/javascript"), ("foto.jpg.html", "text/html"),
@@ -255,7 +254,6 @@ def test_subida_acepta_fotos_y_videos(datos, filename, content_type):
     assert r.json()["key"].lower().endswith(filename.rsplit(".", 1)[1].lower())
 
 
-@pendiente("CMS-04", "la URL firmada no fija el Content-Type: se puede subir text/html con nombre .jpg")
 def test_url_firmada_fija_el_content_type(datos):
     r = _firmar_subida(datos, "foto.jpg", "image/jpeg").json()
     q = parse_qs(urlparse(r["url"]).query)

@@ -36,6 +36,38 @@ def make_key(name):
     return f"{uuid4()}-{sanitize_filename(name)}"
 
 
+# Lista blanca de subidas (CMS-04 en docs/seguridad.md): extension -> tipos aceptados
+# (el primero es el que se firma si el cliente no dice ninguno). Nada que un navegador
+# ejecute como pagina (html, svg, js...) puede quedar publicado en media.javierfuenzam.com.
+TIPOS = {
+    "jpg": ("image/jpeg",), "jpeg": ("image/jpeg",), "png": ("image/png",),
+    "gif": ("image/gif",), "webp": ("image/webp",), "avif": ("image/avif",),
+    "heic": ("image/heic", "image/heif"), "heif": ("image/heif", "image/heic"),
+    "mp4": ("video/mp4",), "mov": ("video/quicktime",), "webm": ("video/webm",),
+    "m4v": ("video/x-m4v", "video/mp4"),
+}
+
+
+def extension(name):
+    """Extension en minusculas del nombre ya saneado, o None si no tiene."""
+    limpio = sanitize_filename(name)
+    return limpio.rsplit(".", 1)[1].lower() if "." in limpio else None
+
+
+def tipo_de_subida(filename, content_type=None):
+    """Content-Type que se firma para subir `filename`. ValueError si no se acepta:
+    extension fuera de TIPOS o content_type que no corresponde a esa extension."""
+    ext = extension(filename)
+    if ext not in TIPOS:
+        raise ValueError("Tipo de archivo no permitido")
+    declarado = (content_type or "").split(";")[0].strip().lower()
+    if not declarado:
+        return TIPOS[ext][0]
+    if declarado not in TIPOS[ext]:
+        raise ValueError("El tipo del archivo no corresponde a su extension")
+    return declarado
+
+
 # --- Lectura de dimensiones por header (PNG/GIF/JPEG/WebP) -------------------
 
 def _png(data):
@@ -147,12 +179,13 @@ def _signing_key(secret, datestamp, region, service):
 
 
 def presign_put(account_id, access_key, secret_key, bucket, key,
-                expires=600, region="auto"):
+                expires=600, region="auto", content_type=None):
     """URL firmada (SigV4) para un PUT directo a R2 via su endpoint S3.
 
     El browser sube los bytes a esta URL; el Worker queda fuera del data path.
-    Se firma solo el header `host` y se usa UNSIGNED-PAYLOAD, para que el PUT
-    del browser no necesite cabeceras extra que rompan la firma.
+    Se firman `host` y, si se da, `content-type` (CMS-04): R2 rechaza un PUT con
+    otro tipo, asi un `foto.jpg` no puede quedar publicado como text/html. El PUT
+    del browser debe mandar exactamente ese Content-Type. UNSIGNED-PAYLOAD.
     """
     service = "s3"
     host = f"{account_id}.r2.cloudflarestorage.com"
@@ -169,7 +202,7 @@ def presign_put(account_id, access_key, secret_key, bucket, key,
         "X-Amz-Credential":    f"{access_key}/{credential_scope}",
         "X-Amz-Date":          amz_date,
         "X-Amz-Expires":       str(expires),
-        "X-Amz-SignedHeaders": "host",
+        "X-Amz-SignedHeaders": "content-type;host" if content_type else "host",
     }
     canonical_querystring = "&".join(
         f"{quote(k, safe='-_.~')}={quote(v, safe='-_.~')}"
@@ -179,8 +212,8 @@ def presign_put(account_id, access_key, secret_key, bucket, key,
         "PUT",
         canonical_uri,
         canonical_querystring,
-        f"host:{host}\n",
-        "host",
+        (f"content-type:{content_type}\n" if content_type else "") + f"host:{host}\n",
+        query["X-Amz-SignedHeaders"],
         "UNSIGNED-PAYLOAD",
     ])
     string_to_sign = "\n".join([

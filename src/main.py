@@ -95,19 +95,30 @@ async def form_get(request: Request):
 async def upload_url(request: Request):
     """Firma una URL de subida directa a R2 para el archivo que indica el cliente.
 
-    El browser hace el PUT a esa URL; los bytes no pasan por el Worker.
+    El browser hace el PUT a esa URL con el Content-Type devuelto; los bytes no pasan
+    por el Worker. Solo fotos y videos (uploads.TIPOS): 400 para cualquier otra cosa.
     """
     env = request.scope["env"]
-    data = await request.json()
-    key = uploads.make_key(data.get("filename") or "archivo")
+    try:
+        data = await request.json()
+        if not isinstance(data, dict):
+            raise ValueError
+        filename, declarado = data.get("filename"), data.get("content_type")
+        if not isinstance(filename, str) or not (declarado is None or isinstance(declarado, str)):
+            raise ValueError
+        content_type = uploads.tipo_de_subida(filename, declarado)
+    except ValueError as e:
+        return JSONResponse({"detail": str(e) or "Peticion invalida"}, status_code=400)
+    key = uploads.make_key(filename)
     url = uploads.presign_put(
         env.R2_ACCOUNT_ID,
         env.R2_ACCESS_KEY_ID,
         env.R2_SECRET_ACCESS_KEY,
         env.R2_BUCKET,
         key,
+        content_type=content_type,
     )
-    return {"key": key, "url": url}
+    return {"key": key, "url": url, "content_type": content_type}
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 

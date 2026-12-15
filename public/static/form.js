@@ -116,12 +116,12 @@ form.addEventListener('submit', async (e) => {
                 body: JSON.stringify({ filename: file.name, content_type: file.type }),
             });
             if (!res.ok) throw new Error('No se pudo firmar la subida');
-            const { key, url } = await res.json();
+            const { key, url, content_type } = await res.json();
 
             // 2. PUT directo a R2 (los bytes no tocan el Worker).
             const put = await fetch(url, {
                 method: 'PUT',
-                headers: { 'Content-Type': file.type || 'application/octet-stream' },
+                headers: { 'Content-Type': content_type },
                 body: file,
             });
             if (!put.ok) throw new Error('Fallo la subida a R2');
