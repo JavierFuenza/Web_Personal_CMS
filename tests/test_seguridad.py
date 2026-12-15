@@ -273,7 +273,6 @@ def test_url_firmada_vence_pronto(datos):
 KEYS_MALAS = ["../otra.jpg", "carpeta/ajena.jpg", "x.jpg\n", "%2e%2e/x.jpg", "a" * 400 + ".jpg"]
 
 
-@pendiente("CMS-05", "la key de R2 viene del cliente sin validar")
 @pytest.mark.parametrize("key", KEYS_MALAS)
 @pytest.mark.parametrize("ruta,cuerpo", [
     ("/app/api/notes", lambda k: {"body": "n", "file": {"key": k}}),
@@ -285,13 +284,49 @@ def test_key_de_r2_con_formato_seguro(datos, ruta, cuerpo, key):
     assert r.status_code == 400
 
 
-@pendiente("CMS-05", "borrar una nota borra el archivo de R2 aunque otra publicacion lo use")
 def test_no_borra_archivo_que_otra_publicacion_usa(datos):
     c = cliente(datos)
     a = c.post("/app/api/notes", json={"body": "a", "file": {"key": "compartida.jpg"}}).json()["id"]
     c.post("/app/api/notes", json={"body": "b", "file": {"key": "compartida.jpg"}})
     assert c.delete(f"/app/api/notes/{a}").status_code == 200
     assert "compartida.jpg" not in datos.cms_media.deleted
+
+
+def test_un_lote_con_una_key_mala_no_crea_nada(datos):
+    antes = _cuenta(datos, "entry")
+    r = cliente(datos).post("/app/api/photos", json={"files": [
+        {"key": "buena.jpg", "name": "a.jpg"}, {"key": "../mala.jpg", "name": "b.jpg"}]})
+    assert r.status_code == 400
+    assert _cuenta(datos, "entry") == antes
+
+
+def test_panel_antiguo_tambien_valida_las_keys(datos):
+    antes = _cuenta(datos, "entry")
+    r = cliente(datos).post("/form", data={"type": "photo", "title": "x", "file_keys": ["../otra.jpg"]})
+    assert r.status_code == 303 and "Error" in r.headers["location"]
+    assert _cuenta(datos, "entry") == antes
+
+
+def test_borrar_en_el_panel_antiguo_respeta_archivos_compartidos(datos):
+    c = datos.cms.conn
+    c.execute("INSERT INTO entry (type, title, slug, status, file_path) VALUES ('photo', 'a', 'a', 'published', 'comun.jpg')")
+    c.execute("INSERT INTO entry (type, title, slug, status, file_path) VALUES ('photo', 'b', 'b', 'published', 'comun.jpg')")
+    c.commit()
+    ids = [r[0] for r in c.execute("SELECT id FROM entry WHERE file_path = 'comun.jpg'")]
+    assert cliente(datos).post("/entries/bulk", json={"action": "delete", "ids": ids[:1]}).status_code == 200
+    assert "comun.jpg" not in datos.cms_media.deleted  # la otra entry todavia lo usa
+    assert cliente(datos).post("/entries/bulk", json={"action": "delete", "ids": ids[1:]}).status_code == 200
+    assert datos.cms_media.deleted == ["comun.jpg"]  # ya huerfano
+
+
+@pytest.mark.parametrize("nombre", ["x" * 400 + ".jpg", "foto.jpg", "a b ñ.png", "y" * 300])
+def test_las_keys_que_emite_el_servidor_son_validas(nombre):
+    import uploads
+
+    key = uploads.make_key(nombre)
+    assert uploads.key_valida(key), key
+    if "." in nombre and nombre.rsplit(".", 1)[1] in uploads.TIPOS:
+        assert key.endswith("." + nombre.rsplit(".", 1)[1])
 
 
 # --- CMS-06: cabeceras de seguridad -----------------------------------------------------------

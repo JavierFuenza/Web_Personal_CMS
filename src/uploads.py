@@ -32,8 +32,26 @@ def sanitize_filename(name):
     return name.strip("-.") or "archivo"
 
 
+MAX_NOMBRE = 150  # la key entera (uuid + nombre) tiene que caber en KEY_OK (255)
+
+
 def make_key(name):
-    return f"{uuid4()}-{sanitize_filename(name)}"
+    limpio = sanitize_filename(name)
+    if len(limpio) > MAX_NOMBRE:  # se recorta el nombre, no la extension (TIPOS la exige al final)
+        stem, punto, ext = limpio.rpartition(".")
+        limpio = (stem[:MAX_NOMBRE - len(ext) - 1] + "." + ext) if punto and len(ext) < 20 else limpio[:MAX_NOMBRE]
+    return f"{uuid4()}-{limpio}"
+
+
+# Las keys de R2 las emite make_key (CMS-05 en docs/seguridad.md) y vuelven del cliente al
+# crear la publicacion: se aceptan solo con ese formato, para que no se pueda guardar
+# `../otro` ni la key de otra carpeta y despues borrarla con la publicacion.
+_KEY_OK = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,254}")
+
+
+def key_valida(key):
+    # fullmatch, no match(...$): con $ la key "x.jpg\n" pasa (el $ calza antes del \n final)
+    return isinstance(key, str) and _KEY_OK.fullmatch(key) is not None and ".." not in key
 
 
 # Lista blanca de subidas (CMS-04 en docs/seguridad.md): extension -> tipos aceptados
@@ -160,6 +178,28 @@ async def store_file(env, key, content, content_type=None):
 
 async def delete_file(env, key):
     await env.cms_media.delete(key)
+
+
+async def _usos(env, tabla, key):
+    try:
+        fila = await env.cms.prepare(f"SELECT COUNT(*) AS n FROM {tabla} WHERE file_path = ?").bind(key).first()
+    except Exception:  # la tabla `note` solo existe si se uso la app
+        return 0
+    if fila is None:
+        return 0
+    from db import _to_dict
+
+    return _to_dict(fila)["n"]
+
+
+async def borrar_si_huerfano(env, key):
+    """Borra el objeto de R2 solo si ya ninguna publicacion (entry o nota) lo usa (CMS-05).
+    Se llama DESPUES de borrar o cambiar la fila: antes, el borrado de una publicacion se
+    llevaba el archivo aunque otra lo tuviera guardado."""
+    if not key:
+        return
+    if await _usos(env, "entry", key) + await _usos(env, "note", key) == 0:
+        await delete_file(env, key)
 
 
 # --- Presigned PUT (AWS SigV4, S3 API de R2) --------------------------------

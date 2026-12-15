@@ -106,6 +106,18 @@ def clean_tags(value):
     return out
 
 
+def key_de_r2(f):
+    """La key de R2 del archivo `f` ({key, ...}), None si no trae; 400 si no tiene el formato
+    que emite /upload-url (CMS-05). Se valida el valor tal cual llega: clean_str recorta
+    espacios y saltos de linea y dejaria pasar `x.jpg\\n`."""
+    raw = f.get("key") if isinstance(f, dict) else None
+    if raw is None or raw == "":
+        return None
+    if not uploads.key_valida(raw):
+        raise HTTPException(status_code=400, detail="Key de archivo invalida")
+    return raw
+
+
 def int_or_none(value):
     try:
         return int(value)
@@ -195,11 +207,12 @@ async def create_photos(request: Request):
     tags = clean_tags(data.get("tags"))
     status = "draft" if data.get("status") == "draft" else "published"
 
+    keys = [key_de_r2(f) for f in files]  # todo el lote se valida antes de crear algo
+    if not all(keys):
+        raise HTTPException(status_code=400, detail="Foto sin key")
+
     ids = []
-    for f in files:
-        key = clean_str(f.get("key"), 300)
-        if not key:
-            raise HTTPException(status_code=400, detail="Foto sin key")
+    for f, key in zip(files, keys):
         title = clean_str(f.get("title"), 200)
         name = (f.get("name") or "").rsplit(".", 1)[0]
         slug = await unique_slug(env, slugify(title) or slugify(name) or "foto")
@@ -218,7 +231,7 @@ async def create_photos(request: Request):
             })
         except Exception:
             try:
-                await uploads.delete_file(env, key)
+                await uploads.borrar_si_huerfano(env, key)
             except Exception:
                 pass
             raise HTTPException(status_code=500, detail=f"No se pudo guardar {title or name}")
@@ -309,7 +322,7 @@ async def create_video(request: Request):
     env = request.scope["env"]
     data = await body_json(request)
     f = data.get("file") or {}
-    key = clean_str(f.get("key"), 300)
+    key = key_de_r2(f)
     if not key:
         raise HTTPException(status_code=400, detail="Falta el video")
     title = clean_str(data.get("title"), 200)
@@ -330,7 +343,7 @@ async def create_video(request: Request):
         })
     except Exception:
         try:
-            await uploads.delete_file(env, key)
+            await uploads.borrar_si_huerfano(env, key)
         except Exception:
             pass
         raise HTTPException(status_code=500, detail="No se pudo guardar el video")
@@ -394,14 +407,17 @@ async def update_entry(request: Request, entry_id: int):
 
 
 async def _delete_entries(env, ids):
+    keys = []
     for entry_id in ids:
         entry, _ = await db.get_detail(env, entry_id)
         if entry and entry.get("file_path"):
-            try:
-                await uploads.delete_file(env, entry["file_path"])
-            except Exception:
-                pass  # no bloquear el borrado si R2 falla
+            keys.append(entry["file_path"])
     await db.delete_bulk(env, ids)
+    for key in dict.fromkeys(keys):
+        try:
+            await uploads.borrar_si_huerfano(env, key)
+        except Exception:
+            pass  # no bloquear el borrado si R2 falla
 
 
 @router.delete("/entries/{entry_id}")
@@ -425,12 +441,12 @@ async def entries_bulk(request: Request):
         await _delete_entries(env, entries)
         for note_id in notes:
             note = await app_db.get_note(env, note_id)
+            await app_db.delete_note(env, note_id)
             if note and note.get("file_path"):
                 try:
-                    await uploads.delete_file(env, note["file_path"])
+                    await uploads.borrar_si_huerfano(env, note["file_path"])
                 except Exception:
                     pass
-            await app_db.delete_note(env, note_id)
     else:
         status = "published" if action == "publish" else "draft"
         for entry_id in entries:
@@ -450,7 +466,7 @@ def _note_payload(data):
         raise HTTPException(status_code=400, detail=f"Maximo {MAX_NOTE} caracteres")
     f = data.get("file") or {}
     status = "draft" if data.get("status") == "draft" else "published"
-    return (body, clean_str(f.get("key"), 300), int_or_none(f.get("width")),
+    return (body, key_de_r2(f), int_or_none(f.get("width")),
             int_or_none(f.get("height")), status)
 
 
@@ -484,12 +500,12 @@ async def update_note(request: Request, note_id: int):
     if not current:
         raise HTTPException(status_code=404, detail="No existe")
     body, key, w, h, status = _note_payload(data)
+    await app_db.update_note(env, note_id, body, key, w, h, status)
     if current.get("file_path") and current["file_path"] != key:
         try:
-            await uploads.delete_file(env, current["file_path"])
+            await uploads.borrar_si_huerfano(env, current["file_path"])
         except Exception:
             pass
-    await app_db.update_note(env, note_id, body, key, w, h, status)
     return {"id": note_id, "status": status}
 
 
@@ -499,12 +515,12 @@ async def delete_note(request: Request, note_id: int):
     current = await app_db.get_note(env, note_id)
     if not current:
         raise HTTPException(status_code=404, detail="No existe")
+    await app_db.delete_note(env, note_id)
     if current.get("file_path"):
         try:
-            await uploads.delete_file(env, current["file_path"])
+            await uploads.borrar_si_huerfano(env, current["file_path"])
         except Exception:
             pass
-    await app_db.delete_note(env, note_id)
     return {"ok": True}
 
 

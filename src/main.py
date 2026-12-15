@@ -212,7 +212,7 @@ async def _save_entry_with_meta(env, base, key, size, width, height):
     try:
         await db.create_entry(env, entry_data)
     except Exception:
-        await uploads.delete_file(env, key)
+        await uploads.borrar_si_huerfano(env, key)
         raise
 
 
@@ -242,6 +242,9 @@ async def form_post(
     photo_tags:   list[str] = Form(default=[]),
 ):
     env = request.scope["env"]
+    # CMS-05: las keys de R2 vienen del cliente; solo las que emite /upload-url.
+    if not all(uploads.key_valida(k) for k in file_keys):
+        return RedirectResponse(url="/panel?msg=Error", status_code=303)
     shared_tags = _split_tags(tags)
 
     # Campos compartidos comunes a single y batch (sin slug: se resuelve por entry).
@@ -327,15 +330,18 @@ async def entries_bulk(request: Request):
     elif action == "draft":
         count = await db.draft_bulk(env, ids)
     else:
-        # Borrar primero el objeto R2 (si lo hay) para no dejar huerfanos.
+        # Primero las filas; despues el objeto R2, solo si ya nadie lo usa (CMS-05).
+        keys = []
         for entry_id in ids:
             entry, _ = await db.get_detail(env, entry_id)
             if entry and entry.get("file_path"):
-                try:
-                    await uploads.delete_file(env, entry["file_path"])
-                except Exception:
-                    pass  # no bloquear el borrado si R2 falla
+                keys.append(entry["file_path"])
         count = await db.delete_bulk(env, ids)
+        for key in dict.fromkeys(keys):
+            try:
+                await uploads.borrar_si_huerfano(env, key)
+            except Exception:
+                pass  # no bloquear el borrado si R2 falla
 
     return JSONResponse({"ok": True, "count": count})
 
