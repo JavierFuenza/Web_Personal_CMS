@@ -32,6 +32,8 @@ function h(tag, attrs = {}, ...kids) {
     if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (k === 'class') el.className = v;
     else if (k === 'value') el.value = v;
+    // style por CSSOM: setAttribute('style') lo bloquea la CSP (style-src 'self', CMS-06).
+    else if (k === 'style') el.style.cssText = v;
     else el.setAttribute(k, v === true ? '' : v);
   }
   for (const kid of kids.flat()) {

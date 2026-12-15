@@ -23,6 +23,37 @@ app.include_router(app_api.router)
 app.include_router(guestbook_admin.router)
 app.include_router(newsletter.router)
 
+# --- Cabeceras de seguridad (CMS-06 en docs/seguridad.md) ----------------------------
+# Las paginas del panel antiguo no se pueden incrustar (clickjacking) y tienen CSP; las
+# respuestas de /app/api (correos de suscriptores, etc.) no se guardan en caches. Los
+# estaticos de /app/ y /static/ los sirve Workers Assets y sus cabeceras van en
+# public/_headers. El panel usa un <style> en linea (views.py), de ahi 'unsafe-inline'
+# en style-src; todos sus scripts son archivos de /static/. connect-src es el endpoint
+# S3 de R2 (R2_ACCOUNT_ID de wrangler.toml): el PUT directo de las subidas.
+_CSP_PANEL = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' https://media.javierfuenzam.com blob: data:; "
+    "media-src 'self' https://media.javierfuenzam.com blob:; "
+    "connect-src 'self' https://f4d45bb160f96ca211298a8658c8cf08.r2.cloudflarestorage.com; "
+    "font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; "
+    "frame-ancestors 'none'"
+)
+
+
+@app.middleware("http")
+async def cabeceras_de_seguridad(request: Request, call_next):
+    resp = await call_next(request)
+    h = resp.headers
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("Referrer-Policy", "same-origin")
+    if h.get("content-type", "").startswith("text/html"):
+        h.setdefault("Content-Security-Policy", _CSP_PANEL)
+        h.setdefault("X-Frame-Options", "DENY")
+    if request.url.path.startswith("/app/api/"):
+        h["Cache-Control"] = "no-store"
+    return resp
+
+
 # --- CSRF (CMS-03 en docs/seguridad.md) ------------------------------------------------
 # Access deja pasar cualquier peticion que lleve la cookie de la sesion, y una pagina
 # ajena (o un subdominio de javierfuenzam.com, que es el mismo "sitio") puede hacer que

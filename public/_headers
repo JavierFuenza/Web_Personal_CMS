@@ -1,0 +1,18 @@
+# Cabeceras de los estaticos que sirve Workers Assets (CMS-06 en docs/seguridad.md).
+# Este archivo lo lee Workers Assets y no se sirve: https://cms.javierfuenzam.com/_headers
+# no debe devolver su contenido. Las paginas del panel antiguo (FastAPI) llevan sus
+# cabeceras en src/main.py.
+#
+# El hash sha256 es el del <script> en linea del tema en public/app/index.html. Si ese
+# script cambia: printf '%s' '<contenido exacto>' | openssl dgst -sha256 -binary | base64
+# (la prueba test_estaticos_con_cabeceras dice cual es el hash nuevo).
+# connect-src: el PUT directo a R2 (R2_ACCOUNT_ID de wrangler.toml).
+/app/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'sha256-Ii6WawjyMSvTDzSqYbUchusrrOJ16eADDp/zfR7q7fk='; style-src 'self'; img-src 'self' https://media.javierfuenzam.com blob: data:; media-src 'self' https://media.javierfuenzam.com blob:; connect-src 'self' https://f4d45bb160f96ca211298a8658c8cf08.r2.cloudflarestorage.com; worker-src 'self'; manifest-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: same-origin
+
+/static/*
+  Content-Security-Policy: default-src 'none'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff

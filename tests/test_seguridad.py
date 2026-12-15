@@ -296,7 +296,6 @@ def test_no_borra_archivo_que_otra_publicacion_usa(datos):
 
 # --- CMS-06: cabeceras de seguridad -----------------------------------------------------------
 
-@pendiente("CMS-06", "las paginas del panel no mandan CSP, X-Frame-Options ni nosniff (clickjacking)")
 @pytest.mark.parametrize("ruta", ["/panel", "/form", "/editar/1"])
 def test_paginas_del_panel_con_cabeceras(datos, ruta):
     h = cliente(datos).get(ruta).headers
@@ -306,7 +305,6 @@ def test_paginas_del_panel_con_cabeceras(datos, ruta):
     assert h.get("referrer-policy") in ("no-referrer", "same-origin", "strict-origin-when-cross-origin")
 
 
-@pendiente("CMS-06", "las respuestas de /app/api con datos privados se pueden guardar en caches")
 @pytest.mark.parametrize("ruta", ["/app/api/me", "/app/api/feed", "/app/api/guestbook",
                                   "/app/api/newsletter/subscribers"])
 def test_api_privada_no_se_cachea(datos, ruta):
@@ -332,7 +330,6 @@ def _reglas_headers():
     return reglas
 
 
-@pendiente("CMS-06", "los estaticos (/app/, /static/) los sirve Workers Assets sin cabeceras de seguridad")
 def test_estaticos_con_cabeceras(datos):
     reglas = _reglas_headers()
     for patron in ("/app/*", "/static/*"):
