@@ -383,12 +383,10 @@ def test_estaticos_con_cabeceras(datos):
 
 # --- CMS-07 / CMS-08 -------------------------------------------------------------------------
 
-@pendiente("CMS-07", "GET /init modifica la base (debe ser POST o no existir)")
 def test_init_no_es_get(datos):
     assert cliente(datos).get("/init").status_code in (404, 405)
 
 
-@pendiente("CMS-08", "el asunto del newsletter puede llevar saltos de linea")
 @pytest.mark.parametrize("campo", ["titulo", "asunto"])
 def test_asunto_sin_saltos_de_linea(datos, campo):
     if campo == "titulo":

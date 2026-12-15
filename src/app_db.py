@@ -7,7 +7,7 @@ Tablas nuevas, sin tocar `entry`:
   - site_text: textos fijos del sitio que se editan desde la app (perfil,
     fijado, me gusta, enlaces, pagina /ahora). Una fila por bloque, JSON.
 
-Se crean con CREATE TABLE IF NOT EXISTS desde `init_db` (GET /init), igual que
+Se crean con CREATE TABLE IF NOT EXISTS desde `init_db` (POST /init), igual que
 el esquema principal de db.py.
 """
 

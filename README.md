@@ -21,7 +21,8 @@ uv run pywrangler dev
 uv run pywrangler deploy
 ```
 
-Tras desplegar, `GET /init` tambien crea las tablas (idempotente). Panel en `/panel`.
+Tras desplegar, `POST /init` tambien crea las tablas (idempotente; desde la consola del navegador, en una
+pagina del CMS: `fetch('/init', {method: 'POST'})`). Panel en `/panel`.
 
 ## Notas de la migracion a Workers
 
@@ -69,7 +70,7 @@ cuando esos módulos están desplegados.
 
 Puesta en marcha:
 
-1. Desplegar y abrir `GET /init` una vez (crea `note`, `ahora_snapshot` y
+1. Desplegar y llamar `POST /init` una vez (`fetch('/init', {method: 'POST'})` en la consola, en una página del CMS) (crea `note`, `ahora_snapshot` y
    `site_text`; esta última también se crea sola al guardar por primera vez).
 2. La política de Access debe cubrir todo el host del CMS (incluido `/app/`).
    Para que Access no se pueda saltar, `wrangler.toml` apaga la URL

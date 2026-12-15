@@ -272,7 +272,9 @@ def render(env, kind, items, also, *, intro=None, subject=None):
     """Devuelve (subject, html, text). El html y el text llevan
     {{UNSUBSCRIBE_URL}} para reemplazar por suscriptor."""
     meta, title, summary, image, button, url, default_subject = _feature(env, kind, items)
-    subject = (subject or default_subject).strip()
+    # Una sola linea (CMS-08 en docs/seguridad.md): el asunto sale del titulo o del campo `subject`
+    # y un \r\n en un asunto es un riesgo innecesario si cambia el transporte.
+    subject = " ".join((subject or "").split()) or " ".join(default_subject.split())
     host = site_base(env).split("://", 1)[-1]
     guestbook = _env(env, "GUESTBOOK_URL", site_base(env) + "/visitas.html")
     intro_text = (intro or "Hola. Publiqué algo nuevo:").strip()

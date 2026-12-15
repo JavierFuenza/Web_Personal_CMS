@@ -105,7 +105,7 @@ class Default(WorkerEntrypoint):
         await newsletter.run_scheduled(env or self.env)
 
 
-@app.get("/init")
+@app.post("/init")  # POST, no GET (CMS-07 en docs/seguridad.md): un GET con efectos se dispara con un <img>
 async def init(request: Request):
     env = request.scope["env"]
     await db.init_db(env)
